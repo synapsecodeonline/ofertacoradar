@@ -74,6 +74,17 @@ async function runCycle(apiKey: string, baseUrl: string) {
   if (!state) return;
 
   let { phase, page } = state;
+  // Migracao: "links" virou ciclo proprio (LINKS_STATE_KEY). Estado
+  // legado aqui significava "catalogo completo, so validacao de links
+  // pendente" — marca done para o proximo ciclo recomecar o catalogo.
+  if (phase === "links") {
+    phase = "done";
+    page = 1;
+    await prisma.syncState.update({
+      where: { key: STATE_KEY },
+      data: { phase, page },
+    });
+  }
   if (phase === "done") {
     await prisma.syncState.update({
       where: { key: STATE_KEY },
@@ -99,66 +110,6 @@ async function runCycle(apiKey: string, baseUrl: string) {
       // e a trava expirava permitindo syncs duplicados.
       data: { phase, page, busyAt: new Date() },
     });
-
-  // Fase links: validacao rotativa de URLs de parceiros. Roda DEPOIS do
-  // catalogo ser atualizado — produto morto pelo feed nao volta porque o
-  // upsert preserva active=false quando a URL nao muda.
-  // Cursor = page (ultimo id verificado). ml: validado via API oficial.
-  if (phase === "links") {
-    while (timeLeft()) {
-      const batch = await prisma.product.findMany({
-        where: {
-          active: true,
-          id: { gt: page },
-          OR: CHECKABLE_PREFIXES.map((pre) => ({
-            externalId: { startsWith: pre },
-          })),
-        },
-        orderBy: { id: "asc" },
-        take: 40,
-        select: {
-          id: true,
-          title: true,
-          url: true,
-          affiliateUrl: true,
-          externalId: true,
-          organizationId: true,
-          imageUrl: true,
-        },
-      });
-      if (batch.length === 0) {
-        phase = "done";
-        page = 1;
-        break;
-      }
-      const results = await mapLimit(batch, 6, (p) => validateProductLink(p));
-      const deadIds: number[] = [];
-      const deadExt: (string | null)[] = [];
-      for (let i = 0; i < batch.length; i++) {
-        if (results[i] === "dead") {
-          deadIds.push(batch[i].id);
-          deadExt.push(batch[i].externalId);
-        }
-      }
-      if (deadIds.length > 0) {
-        await purgeProductsByIds(deadIds).catch(() => {});
-        await markDeadLinks(deadExt).catch(() => {});
-      }
-      const dead = deadIds.length;
-      page = batch[batch.length - 1].id;
-      await save();
-      if (dead > 0) {
-        console.log(`[syncer] links: ${dead}/${batch.length} com link morto desativados`);
-      }
-    }
-    if (phase === "done") {
-      await prisma.syncState.update({
-        where: { key: STATE_KEY },
-        data: { phase: "done", page: 1, lastCycleAt: new Date() },
-      });
-    }
-    return;
-  }
 
   // Fase 1: marcas (base p/ nome/logo das ofertas)
   const brands = new Map<string, LomadeeBrand>();
@@ -303,8 +254,8 @@ async function runCycle(apiKey: string, baseUrl: string) {
     if (items.length < 100) {
       // catalogo varrido: o que nao foi visto neste ciclo saiu do feed
       await reconcileLomadeeFeed();
-      phase = "links";
-      page = 0; // cursor do validador comeca do id 0
+      phase = "done";
+      page = 1;
     } else {
       page++;
     }
@@ -431,6 +382,119 @@ async function runLomadeeLocked(apiKey: string, baseUrl: string) {
   }
 }
 
+// ---- Validacao rotativa de links (ciclo separado do catalogo) ----
+// Roda em paralelo ao ciclo Lomadee sem bloquear a atualizacao de precos.
+// Chave propria no SyncState ("links"): page = cursor do ultimo id
+// verificado; phase "done" + lastCycleAt controlam o TTL.
+
+const LINKS_STATE_KEY = "links";
+const LINKS_TTL_MS = 30 * 60_000; // uma varredura completa a cada ~30min+
+
+async function runLinksCycle() {
+  const state = await prisma.syncState.findUnique({
+    where: { key: LINKS_STATE_KEY },
+  });
+  if (!state) return;
+
+  let cursor = state.phase === "done" ? 0 : state.page;
+  const deadline = Date.now() + BUDGET_MS;
+  const save = () =>
+    prisma.syncState.update({
+      where: { key: LINKS_STATE_KEY },
+      data: { phase: "run", page: cursor, busyAt: new Date() },
+    });
+
+  // Produto morto pelo feed nao volta porque o upsert preserva
+  // active=false quando a URL nao muda.
+  while (Date.now() < deadline) {
+    const batch = await prisma.product.findMany({
+      where: {
+        active: true,
+        id: { gt: cursor },
+        OR: CHECKABLE_PREFIXES.map((pre) => ({
+          externalId: { startsWith: pre },
+        })),
+      },
+      orderBy: { id: "asc" },
+      take: 40,
+      select: {
+        id: true,
+        title: true,
+        url: true,
+        affiliateUrl: true,
+        externalId: true,
+        organizationId: true,
+        imageUrl: true,
+      },
+    });
+    if (batch.length === 0) {
+      await prisma.syncState.update({
+        where: { key: LINKS_STATE_KEY },
+        data: { phase: "done", page: 0, lastCycleAt: new Date() },
+      });
+      return;
+    }
+    const results = await mapLimit(batch, 6, (p) => validateProductLink(p));
+    const deadIds: number[] = [];
+    const deadExt: (string | null)[] = [];
+    for (let i = 0; i < batch.length; i++) {
+      if (results[i] === "dead") {
+        deadIds.push(batch[i].id);
+        deadExt.push(batch[i].externalId);
+      }
+    }
+    if (deadIds.length > 0) {
+      await purgeProductsByIds(deadIds).catch(() => {});
+      await markDeadLinks(deadExt).catch(() => {});
+    }
+    const dead = deadIds.length;
+    cursor = batch[batch.length - 1].id;
+    await save();
+    if (dead > 0) {
+      console.log(`[syncer:links] ${dead}/${batch.length} com link morto desativados`);
+    }
+  }
+}
+
+async function runLinksLocked() {
+  const hb = startHeartbeat(LINKS_STATE_KEY);
+  try {
+    await runLinksCycle();
+    await clearError(LINKS_STATE_KEY);
+  } catch (e) {
+    console.error("[syncer:links] ciclo falhou:", e);
+    await noteError(LINKS_STATE_KEY, e instanceof Error ? e.message : String(e));
+  } finally {
+    await releaseLock(LINKS_STATE_KEY, hb);
+  }
+}
+
+// Chamado via after() nas paginas junto do maybeSyncLomadee.
+async function maybeSyncLinks() {
+  await prisma.syncState.upsert({
+    where: { key: LINKS_STATE_KEY },
+    create: { key: LINKS_STATE_KEY, phase: "run", page: 0 },
+    update: {},
+  });
+  const state = await prisma.syncState.findUnique({
+    where: { key: LINKS_STATE_KEY },
+  });
+  if (!state) return;
+
+  const now = Date.now();
+  const lockFresh =
+    state.busyAt && now - state.busyAt.getTime() < LOCK_STALE_MS;
+  const cycleFresh =
+    state.phase === "done" &&
+    state.lastCycleAt &&
+    now - state.lastCycleAt.getTime() < LINKS_TTL_MS;
+  if (lockFresh || cycleFresh) return;
+  if (await errorBackoffActive(LINKS_STATE_KEY)) return;
+  if (!(await acquireLock(LINKS_STATE_KEY))) return;
+
+  await runLinksLocked();
+}
+
 // ---- Sync manual de todas as fontes (botao do /admin) ----
 
 export type SyncSourceStatus = "started" | "busy" | "skipped";
@@ -540,6 +604,10 @@ export async function maybeSyncML(force = false) {
 
 // Chamado via after() nas paginas: nunca bloqueia a resposta
 export async function maybeSyncLomadee(force = false) {
+  // Validacao de links roda em ciclo proprio, independente do catalogo —
+  // comeca antes dos early-returns para nao ficar refem do estado do sync.
+  await maybeSyncLinks().catch(() => {});
+
   const apiKey = process.env.LOMADEE_API_KEY;
   if (!apiKey) return;
   const baseUrl = process.env.LOMADEE_API_URL ?? "https://api.lomadee.com.br";
