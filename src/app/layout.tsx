@@ -82,14 +82,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             __html: `try{var t=localStorage.getItem("theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}`,
           }}
         />
-        {/* Barra de loading no carregamento inicial — cobre TODO o site
-            desde o primeiro paint. Injeta dentro do <header> sticky
-            (position absolute na borda inferior) assim que o HTML o
-            parseia — funciona no topo E scrollado, sem cair no menu.
-            Some no window.load. */}
+        {/* Loader unico do boot: mesmo overlay do NavProgress (spinner
+            centralizado), injetado no <body> assim que o HTML o parseia.
+            Cobre a janela entre o primeiro paint e a hidratacao do React —
+            depois o NavProgress assume sem troca visual. Some no
+            window.load (failsafe 15s). z-[190] fica ABAIXO do overlay
+            do NavProgress (z-200): quando ele monta, este ja esta
+            escondido atras. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var done=false,tr=null;var finish=function(){done=true;if(tr&&tr.parentNode)tr.parentNode.removeChild(tr)};var attach=function(){var h=document.querySelector("header");if(!h)return false;tr=document.createElement("div");tr.setAttribute("data-boot-progress","1");tr.style.cssText="position:absolute;left:0;right:0;bottom:0;height:3px;z-index:80;background:rgba(16,185,129,.10);pointer-events:none;overflow:hidden";var b=document.createElement("div");b.style.cssText="position:absolute;top:0;bottom:0;left:0;width:40%;border-radius:9999px;background:linear-gradient(90deg,#34d399,#10b981,#14b8a6);box-shadow:0 0 12px rgba(16,185,129,.8)";tr.appendChild(b);h.appendChild(tr);try{b.animate([{transform:"translateX(-120%)"},{transform:"translateX(340%)"}],{duration:1100,iterations:Infinity,easing:"ease-in-out"})}catch(e){}return true};var iv=setInterval(function(){if(done)return clearInterval(iv);if(attach())clearInterval(iv)},50);if(document.readyState==="complete")finish();else window.addEventListener("load",finish);setTimeout(finish,15000)})()`,
+            __html: `(function(){var done=false,el=null;var finish=function(){done=true;if(el&&el.parentNode)el.parentNode.removeChild(el)};var attach=function(){var b=document.body;if(!b)return false;el=document.createElement("div");el.setAttribute("data-boot-progress","1");el.style.cssText="position:fixed;inset:0;z-index:190;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(9,9,11,.55);backdrop-filter:blur(3px)";var s=document.createElement("div");s.style.cssText="width:48px;height:48px;border-radius:9999px;border:3px solid rgba(52,211,153,.25);border-top-color:#34d399;animation:navspin .8s linear infinite";var st=document.createElement("style");st.textContent="@keyframes navspin{to{transform:rotate(360deg)}}";var p=document.createElement("p");p.style.cssText="font-size:14px;font-weight:600;color:rgba(255,255,255,.9)";p.textContent="Carregando ofertas…";el.appendChild(st);el.appendChild(s);el.appendChild(p);b.appendChild(el);return true};var iv=setInterval(function(){if(done)return clearInterval(iv);if(attach())clearInterval(iv)},50);if(document.readyState==="complete")finish();else window.addEventListener("load",finish);setTimeout(finish,15000)})()`,
           }}
         />
         {/* Pixels de remarketing — so carrega se o ID estiver configurado.

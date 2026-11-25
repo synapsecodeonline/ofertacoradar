@@ -315,18 +315,18 @@ function ProgressBar() {
           return; // URL ainda nao commitou no alvo
         }
       }
-      if (Date.now() - startedAt.current < 900) return;
-      const domQuiet = Date.now() - lastMut > 1000;
+      if (Date.now() - startedAt.current < 700) return;
+      const domQuiet = Date.now() - lastMut > 700;
       const allReady = domQuiet && pendingNet.current === 0 && contentReady();
       if (!allReady) {
         readySince = 0; // estragou — recomeca a contagem de prontidao
         return;
       }
-      // So esconde depois de ~1.5s de prontidao SUSTENTADA: o stream
+      // So esconde depois de ~1s de prontidao SUSTENTADA: o stream
       // SSR entrega chunks em rajadas — um vale isolado de "tudo
       // pronto" entre dois chunks nao e suficiente.
       if (!readySince) readySince = Date.now();
-      if (Date.now() - readySince > 1500) {
+      if (Date.now() - readySince > 1000) {
         clearInterval(iv);
         obs.disconnect();
         hide();
