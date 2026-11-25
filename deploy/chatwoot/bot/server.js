@@ -130,6 +130,12 @@ async function handleIncoming(payload) {
   }).then(async res => {
     if (!res.ok) throw new Error(`Chatwoot POST ${res.status}: ${(await res.text()).slice(0, 200)}`);
   });
+  // Conversa nova do widget nasce "pending" e fica invisivel no filtro
+  // "Open" padrao do inbox — abre depois que o bot responde.
+  await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
+    method: 'POST',
+    body: JSON.stringify({ status: 'open' }),
+  }).catch(() => {});
   log(`conv ${displayId}: respondeu (${reply.length} chars)`);
 }
 
@@ -139,7 +145,7 @@ async function handleIncoming(payload) {
 async function syncAgentBot() {
   try {
     const bots = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/agent_bots`);
-    const bot = (Array.isArray(bots) ? bots : []).find(b => b.name === 'Site Ofertaço') || bots[0];
+    const bot = (Array.isArray(bots) ? bots : []).find(b => b.name === 'Ofertaço Radar') || bots[0];
     if (!bot) { log('sync: nenhum agent bot encontrado'); return; }
     const inboxes = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/inboxes`);
     const list = Array.isArray(inboxes) ? inboxes : (inboxes.payload || []);
