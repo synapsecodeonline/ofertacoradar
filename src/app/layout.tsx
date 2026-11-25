@@ -130,9 +130,23 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               href="/"
               className="group flex items-center gap-2 text-lg font-extrabold tracking-tight"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm transition-transform group-hover:scale-105">
-                <IconTag className="h-4.5 w-4.5" />
-              </span>
+              <svg
+                viewBox="0 0 96 96"
+                className="h-9 w-9 flex-none transition-transform group-hover:-translate-y-0.5"
+                aria-hidden="true"
+              >
+                <ellipse cx="48" cy="30" rx="17" ry="13" fill="#a5f3fc" opacity=".95" />
+                <ellipse cx="48" cy="27" rx="10" ry="7" fill="#e0f2fe" opacity=".9" />
+                <ellipse cx="48" cy="52" rx="44" ry="17" fill="#cbd5e1" />
+                <ellipse cx="48" cy="48" rx="44" ry="16" fill="#e2e8f0" />
+                <ellipse cx="48" cy="46" rx="30" ry="10" fill="#94a3b8" opacity=".55" />
+                <ellipse cx="48" cy="57" rx="44" ry="12" fill="#64748b" />
+                <circle cx="18" cy="57" r="3.4" fill="#34d399" />
+                <circle cx="34" cy="60" r="3.4" fill="#fbbf24" />
+                <circle cx="50" cy="61" r="3.4" fill="#f472b6" />
+                <circle cx="66" cy="60" r="3.4" fill="#38bdf8" />
+                <circle cx="80" cy="56" r="3.4" fill="#34d399" />
+              </svg>
               Ofertaço <span className="text-emerald-600">Radar</span>
             </Link>
             <div className="flex items-center gap-2">
