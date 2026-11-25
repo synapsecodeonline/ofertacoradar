@@ -122,14 +122,33 @@ async function handleIncoming(payload) {
   const reply = await askLLM(chat);
   if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
-  await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-    body: JSON.stringify({ content: reply }),
-    signal: AbortSignal.timeout(30000),
-  }).then(async res => {
-    if (!res.ok) throw new Error(`Chatwoot POST ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  });
+  // Posta a resposta e CONFERE se virou mensagem de verdade — houve um
+  // caso (conv 96) em que o POST retornou 200 mas a mensagem nao foi
+  // gravada. Se nao aparecer em ~3s, tenta mais uma vez.
+  const postReply = () =>
+    fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
+      body: JSON.stringify({ content: reply }),
+      signal: AbortSignal.timeout(30000),
+    });
+
+  let posted = false;
+  for (let attempt = 0; attempt < 2 && !posted; attempt++) {
+    const res = await postReply();
+    if (!res.ok) {
+      log(`conv ${displayId}: POST reply ${res.status} (tentativa ${attempt + 1})`);
+      continue;
+    }
+    await new Promise(r => setTimeout(r, 3000));
+    const msgs = await getMessages(displayId).catch(() => []);
+    posted = (msgs || []).some(m =>
+      (m.message_type === 1 || m.message_type === 'outgoing') &&
+      String(m.content || '') === reply
+    );
+    if (!posted) log(`conv ${displayId}: reply nao gravado (tentativa ${attempt + 1})`);
+  }
+  if (!posted) { log(`conv ${displayId}: FALHOU gravar resposta`); return; }
   // Conversa nova do widget nasce "pending" e fica invisivel no filtro
   // "Open" padrao do inbox — abre depois que o bot responde.
   await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
