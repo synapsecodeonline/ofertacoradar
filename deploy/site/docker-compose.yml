@@ -24,10 +24,17 @@ services:
     env_file: ../../.env
     environment:
       - NODE_ENV=production
+      # .env aponta 127.0.0.1 (scripts no host); dentro do container o
+      # Postgres local e alcancado pelo alias pg-site na rede dedicada.
+      - DATABASE_URL=postgresql://ofertacorador:Of3rt4Radar!Local@pg-site:5432/ofertacorador
     # Sem ports: — acesso so pela rede interna do tunnel
     networks:
       - chatwoot_default
+      - db
 
 networks:
   chatwoot_default:
     external: true
+  db:
+    external: true
+    name: ofertacorador-db
