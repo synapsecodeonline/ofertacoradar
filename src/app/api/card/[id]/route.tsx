@@ -476,9 +476,15 @@ export async function GET(
   );
 
   const headers = new Headers(image.headers);
-  headers.set(
-    "Content-Disposition",
-    `attachment; filename="oferta-${product.id}-${size}.png"`,
-  );
+  // attachment so com ?download=1 — sem isso o <img> do /admin/kit
+  // recebe um download em vez de renderizar (cards "sem imagem").
+  // Os botoes de download usam o atributo `download` do <a>, que
+  // forca o download same-origin independente do header.
+  if (new URL(req.url).searchParams.get("download") === "1") {
+    headers.set(
+      "Content-Disposition",
+      `attachment; filename="oferta-${product.id}-${size}.png"`,
+    );
+  }
   return new Response(image.body, { status: 200, headers });
 }
