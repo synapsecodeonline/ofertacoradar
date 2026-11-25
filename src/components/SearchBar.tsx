@@ -109,7 +109,7 @@ export default function SearchBar({
         setOpen(false);
         scrollToCatalogOnNav();
       }}
-      className="mt-5 flex w-full max-w-2xl flex-col gap-2 rounded-2xl border border-zinc-200/80 bg-white p-2 shadow-lg shadow-zinc-900/5 sm:flex-row dark:border-zinc-800 dark:bg-zinc-900 dark:shadow-black/20"
+      className="mt-5 flex w-full max-w-2xl flex-col gap-2.5 rounded-2xl border-2 border-emerald-200/80 bg-white p-3 shadow-xl shadow-emerald-900/10 sm:p-4 dark:border-emerald-800/50 dark:bg-zinc-900 dark:shadow-black/30"
     >
       <input type="hidden" name="aba" value={params.get("aba") ?? ""} />
       {params.get("categoria") && (
@@ -118,8 +118,8 @@ export default function SearchBar({
       {params.get("tipo") && (
         <input type="hidden" name="tipo" value={params.get("tipo")!} />
       )}
-      <div className="relative flex-1" ref={boxRef}>
-        <IconSearch className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+      <div className="relative" ref={boxRef}>
+        <IconSearch className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-emerald-600 dark:text-emerald-400" />
         <label htmlFor="busca-produtos" className="sr-only">
           Buscar produtos, lojas ou cupons
         </label>
@@ -146,8 +146,8 @@ export default function SearchBar({
               setOpen(false);
             }
           }}
-          placeholder="Buscar produtos, lojas ou cupons..."
-          className="h-11 w-full rounded-xl bg-zinc-50 pl-10 pr-4 text-sm text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:bg-white focus:ring-2 focus:ring-emerald-500/40 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:bg-zinc-900"
+          placeholder="O que você está procurando? Ex: iPhone, air fryer, tênis..."
+          className="h-12 w-full rounded-xl bg-emerald-50/60 pl-12 pr-4 text-base font-medium text-zinc-900 outline-none transition-all placeholder:font-normal placeholder:text-zinc-400 focus:bg-white focus:ring-4 focus:ring-emerald-500/30 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:bg-zinc-900 sm:h-14 sm:text-lg"
           role="combobox"
           aria-expanded={open}
           aria-controls="busca-sugestoes"
@@ -220,6 +220,7 @@ export default function SearchBar({
           </ul>
         )}
       </div>
+      <div className="flex gap-2">
       {merchants.length > 1 && (
         <select
           name="loja"
@@ -230,7 +231,7 @@ export default function SearchBar({
             else p.delete("loja");
             go(p);
           }}
-          className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm font-medium text-zinc-900 outline-none transition-colors focus:border-emerald-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+          className="h-11 min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm font-medium text-zinc-900 outline-none transition-colors focus:border-emerald-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 sm:flex-none sm:px-4"
           aria-label="Filtrar por loja"
         >
           <option value="">Todas as lojas</option>
@@ -243,10 +244,11 @@ export default function SearchBar({
       )}
       <button
         type="submit"
-        className="h-11 rounded-xl bg-emerald-600 px-6 text-sm font-bold text-white shadow-sm transition-all hover:bg-emerald-700 hover:shadow-md active:scale-[0.98]"
+        className="h-11 shrink-0 rounded-xl bg-emerald-600 px-8 text-sm font-bold text-white shadow-md shadow-emerald-600/25 transition-all hover:bg-emerald-700 hover:shadow-lg active:scale-[0.98]"
       >
         Buscar
       </button>
+      </div>
     </form>
   );
 }
