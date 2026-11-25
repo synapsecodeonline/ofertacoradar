@@ -336,10 +336,16 @@ async function main() {
     const t = blockedMap[ext];
     return t === 0 || (t != null && t > Date.now());
   };
-  let total = 0, inserted = 0, updated = 0, skipped = 0, errors = 0, newCount = 0, quotaHit = false;
+  let total = 0, inserted = 0, updated = 0, skipped = 0, errors = 0, newCount = 0;
+  // Candidatos NOVOS vao p/ buffer — no fim ordenamos por desconto e
+  // gravamos so os mais atraentes ate a cota (antes a cota enchia
+  // com os primeiros da pagina). Itens sem oldPrice ficam com
+  // desconto 0 e o sort estavel preserva a ordem das fontes
+  // (deals/bestsellers primeiro).
+  const pendingNew: Found[] = [];
+  const MAX_BUFFER = 500;
 
   for (const url of urls) {
-    if (quotaHit) break;
     console.log(`→ ${url}`);
     const fetched = await fetchPage(url);
     let { html } = fetched;
@@ -393,17 +399,19 @@ async function main() {
       }
       const isNew = !existing.has(`amz:${p.asin}`);
       const prevOld = existing.get(`amz:${p.asin}`);
-      if (isNew && newCount >= MAX_NEW) {
-        quotaHit = true;
-        break; // cota de novos cheia — para de gravar E de buscar paginas
+      // Sem imagem nao cadastra: produto sem foto nao aparece no site
+      if (!p.imageUrl || !p.price) {
+        skipped++;
+        continue;
       }
       if (DRY) {
         console.log(`   [dry] ${p.asin} | ${p.title.slice(0, 60)} | R$ ${p.price}`);
         continue;
       }
-      // Sem imagem nao cadastra: produto sem foto nao aparece no site
-      if (!p.imageUrl || !p.price) {
-        skipped++;
+      if (isNew) {
+        // buffer — gravacao adiada p/ o fim, ordenada por desconto
+        if (pendingNew.length < MAX_BUFFER) pendingNew.push(p);
+        else skipped++;
         continue;
       }
       try {
@@ -432,11 +440,40 @@ async function main() {
       }
       await sleep(150); // respiro entre inserts
     }
-    if (quotaHit) {
-      console.log(`  cota de ${MAX_NEW} produtos novos atingida — parando.`);
-      break;
-    }
     await sleep(DELAY);
+  }
+
+  // Flush dos candidatos novos: maior desconto primeiro (estavel —
+  // empate mantem a ordem das fontes). A cota corta so os piores.
+  if (!DRY && pendingNew.length) {
+    const disc = (p: Found) =>
+      p.oldPrice && p.price ? (1 - p.price / p.oldPrice) * 100 : 0;
+    pendingNew.sort((a, b) => disc(b) - disc(a));
+    console.log(
+      `\n${pendingNew.length} candidatos novos — gravando os ${MAX_NEW === Infinity ? "melhores" : `top ${MAX_NEW}`} por desconto...`,
+    );
+    for (const p of pendingNew) {
+      if (newCount >= MAX_NEW) break;
+      try {
+        const res = await upsertByExternalId({
+          externalId: `amz:${p.asin}`,
+          title: p.title,
+          imageUrl: p.imageUrl ?? undefined,
+          price: p.price!,
+          oldPrice: p.oldPrice ?? undefined,
+          merchant: "Amazon",
+          url: amzUrl(p.asin),
+          affiliateUrl: amzAffiliateUrl(amzUrl(p.asin)),
+        });
+        if (res === "created") newCount++;
+        else if (res === "updated") updated++;
+        else skipped++;
+        if (res !== "skipped") inserted++;
+      } catch (e) {
+        console.log(`   erro ${p.asin}: ${e instanceof Error ? e.message : e}`);
+      }
+      await sleep(150);
+    }
   }
 
   await pwBrowser?.close().catch(() => {});

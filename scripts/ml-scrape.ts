@@ -245,11 +245,15 @@ async function run() {
     );
   }
 
-  let total = 0, newCount = 0, updated = 0, skipped = 0, errors = 0, quotaHit = false;
+  let total = 0, newCount = 0, updated = 0, skipped = 0, errors = 0;
   const seen = new Set<string>();
+  // Candidatos NOVOS vao p/ buffer — no fim ordenamos por desconto e
+  // gravamos so os mais atraentes ate a cota. Sem isso a cota enchia
+  // com os primeiros da pagina, nao com as melhores ofertas.
+  const pendingNew: Found[] = [];
+  const MAX_BUFFER = 400;
 
   for (const url of urls) {
-    if (quotaHit) break;
     console.log(`→ ${url.slice(0, 100)}`);
     const { items, blocked } = await scrapePage(page, url);
     blockedStreak = blocked ? blockedStreak + 1 : 0;
@@ -282,14 +286,16 @@ async function run() {
         skipped++;
         continue;
       }
-      if (isNew && newCount >= MAX_NEW) {
-        quotaHit = true;
-        break;
-      }
       if (DRY) {
         console.log(
           `   [dry] ${it.catalogId} | ${it.title.slice(0, 55)} | R$ ${it.price}`,
         );
+        continue;
+      }
+      if (isNew) {
+        // buffer — gravacao adiada p/ o fim, ordenada por desconto
+        if (pendingNew.length < MAX_BUFFER) pendingNew.push(it);
+        else skipped++;
         continue;
       }
       try {
@@ -320,6 +326,41 @@ async function run() {
       await sleep(120);
     }
     await sleep(DELAY);
+  }
+
+  // Flush dos candidatos novos: maior desconto primeiro (sort
+  // estavel — empate mantem a ordem das paginas, que ja e deals/
+  // best-sellers antes das buscas). A cota so corta os piores.
+  if (!DRY && pendingNew.length) {
+    const disc = (it: Found) =>
+      it.oldPrice && it.price ? (1 - it.price / it.oldPrice) * 100 : 0;
+    pendingNew.sort((a, b) => disc(b) - disc(a));
+    console.log(
+      `\n${pendingNew.length} candidatos novos — gravando os ${MAX_NEW === Infinity ? "melhores" : `top ${MAX_NEW}`} por desconto...`,
+    );
+    for (const it of pendingNew) {
+      if (newCount >= MAX_NEW) break;
+      try {
+        const res = await upsertByExternalId({
+          externalId: `ml:${it.catalogId}`,
+          title: it.title,
+          imageUrl: it.imageUrl!,
+          price: it.price!,
+          oldPrice: it.oldPrice ?? undefined,
+          merchant: "Mercado Livre",
+          url: it.url,
+        });
+        if (res === "created") newCount++;
+        else if (res === "updated") updated++;
+        else skipped++;
+      } catch (e) {
+        console.log(
+          `   erro ${it.catalogId}: ${e instanceof Error ? e.message.slice(0, 80) : e}`,
+        );
+        errors++;
+      }
+      await sleep(120);
+    }
   }
 
   await ctx.close();
