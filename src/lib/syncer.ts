@@ -31,6 +31,7 @@ import { startAmazonSync } from "./amazon";
 import { upsertByExternalId } from "./upsert";
 import { startAwinSync } from "./awin";
 import { markDeadLinks, purgeProducts, purgeProductsByIds } from "./product-purge";
+import { getTrackedUrl } from "./shortener";
 import { sleep } from "@/lib/sleep";
 
 // Sync incremental disparado pelo trafego: cada pageview processa um pedaco
@@ -446,6 +447,36 @@ async function runLinksCycle() {
     if (deadIds.length > 0) {
       await purgeProductsByIds(deadIds).catch(() => {});
       await markDeadLinks(deadExt).catch(() => {});
+    }
+    // Pre-gera lmdee.link dos prod-lomadee sem cache — sem isso o
+    // clique dependia da API Lomadee estar no ar na hora (falha =
+    // usuario cai na URL direta SEM comissao). Com o cache quente,
+    // o /ir/ sempre acha o link pronto.
+    const needTrack = batch.filter(
+      (p) =>
+        p.externalId?.startsWith("prod-lomadee:") &&
+        !p.affiliateUrl &&
+        p.organizationId,
+    );
+    if (needTrack.length > 0) {
+      const have = new Set(
+        (
+          await prisma.trackedLink
+            .findMany({
+              where: { sourceUrl: { in: needTrack.map((p) => p.url) } },
+              select: { sourceUrl: true },
+            })
+            .catch(() => [])
+        ).map((t) => t.sourceUrl),
+      );
+      const missing = needTrack.filter((p) => !have.has(p.url));
+      let made = 0;
+      await mapLimit(missing, 3, async (p) => {
+        if (await getTrackedUrl(p.url, p.organizationId!)) made++;
+      });
+      if (made > 0) {
+        console.log(`[syncer:links] ${made} lmdee.link pre-gerados`);
+      }
     }
     const dead = deadIds.length;
     cursor = batch[batch.length - 1].id;
