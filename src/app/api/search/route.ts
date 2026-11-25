@@ -1,10 +1,12 @@
 import { prisma } from "@/lib/db";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
+import { termGroups, searchTerms } from "@/lib/search-terms";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/search?q=termo — autocomplete da busca: produtos + lojas.
-// Leve: so colunas necessarias, limite pequeno, sem filtros pesados.
+// Mesma logica de keywords da home: AND entre termos, variantes de
+// acento OR, match em titulo/descricao/loja.
 export async function GET(request: Request) {
   if (!rateLimit(`search:${clientIp(request)}`, 120)) {
     return Response.json({ products: [], merchants: [] });
@@ -12,16 +14,23 @@ export async function GET(request: Request) {
   const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return Response.json({ products: [], merchants: [] });
 
+  const groups = termGroups(q);
+  if (!groups.length) return Response.json({ products: [], merchants: [] });
   const like = `%${q.slice(0, 80)}%`;
+  const terms = searchTerms(q);
+
   const [products, merchants] = await Promise.all([
     prisma.product.findMany({
       where: {
         active: true,
         imageUrl: { not: null },
-        OR: [
-          { title: { contains: q.slice(0, 80), mode: "insensitive" } },
-          { merchant: { contains: q.slice(0, 80), mode: "insensitive" } },
-        ],
+        AND: groups.map((variants) => ({
+          OR: variants.flatMap((v) => [
+            { title: { contains: v, mode: "insensitive" as const } },
+            { description: { contains: v, mode: "insensitive" as const } },
+            { merchant: { contains: v, mode: "insensitive" as const } },
+          ]),
+        })),
       },
       select: {
         id: true,
@@ -39,7 +48,13 @@ export async function GET(request: Request) {
         active: true,
         AND: [
           { merchant: { not: null } },
-          { merchant: { contains: q.slice(0, 80), mode: "insensitive" } },
+          {
+            OR: terms.length
+              ? terms.map((t) => ({
+                  merchant: { contains: t, mode: "insensitive" as const },
+                }))
+              : [{ merchant: { contains: like } }],
+          },
         ],
       },
       select: { merchant: true },

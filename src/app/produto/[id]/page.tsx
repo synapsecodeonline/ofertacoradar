@@ -441,10 +441,6 @@ export default async function ProductPage({
                 </span>
               </div>
             </div>
-            <p className="text-center text-[11px] text-zinc-400">
-              Link de parceiro — podemos receber comissão pela compra, sem custo
-              extra para você.
-            </p>
             <ShareButtons
               url={`${siteUrl()}/produto/${product.id}`}
               title={product.title}

@@ -196,10 +196,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 Ofertaço <span className="text-emerald-600">Radar</span>
               </p>
               <p className="text-xs leading-relaxed text-zinc-400">
-                {SITE_NAME} é um site de ofertas com links de parceiro
-                (afiliado). Podemos receber comissão pelas compras realizadas
-                através dos nossos links, sem custo extra para você. Os preços e
-                cupons são exibidos conforme as informações das lojas parceiras
+                {SITE_NAME} é um site de ofertas. Os preços e cupons são
+                exibidos conforme as informações das lojas parceiras
                 (Lomadee, Mercado Livre e Amazon) e podem sofrer alterações.
               </p>
             </div>

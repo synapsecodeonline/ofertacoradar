@@ -20,6 +20,7 @@ import CatalogScrollOnNav from "@/components/CatalogScrollOnNav";
 import NotifySearchForm from "@/components/NotifySearchForm";
 import { Suspense } from "react";
 import { memoTtl } from "@/lib/memo";
+import { termGroups } from "@/lib/search-terms";
 
 const PAGE_SIZE = 48;
 
@@ -131,14 +132,22 @@ export async function HomeExperience({
           { externalId: { startsWith: "amz:" } },
         ],
       };
+  // Keywords: cada termo significativo precisa bater em titulo/
+  // descricao/loja (variantes de acento OR); termos sao AND entre si.
+  // "iphone 128 gb" acha "iPhone 128 GB"; "movel" acha "móvel".
+  const searchGroups = termGroups(query);
   const searchFilter = query
-    ? {
-        OR: [
-          { title: { contains: query, mode: "insensitive" as const } },
-          { description: { contains: query, mode: "insensitive" as const } },
-          { merchant: { contains: query, mode: "insensitive" as const } },
-        ],
-      }
+    ? searchGroups.length
+      ? {
+          AND: searchGroups.map((variants) => ({
+            OR: variants.flatMap((v) => [
+              { title: { contains: v, mode: "insensitive" as const } },
+              { description: { contains: v, mode: "insensitive" as const } },
+              { merchant: { contains: v, mode: "insensitive" as const } },
+            ]),
+          })),
+        }
+      : { id: -1 } // query so com stopwords — nao pode virar "sem filtro"
     : {};
   const listWhere = {
     active: true,
@@ -176,14 +185,22 @@ export async function HomeExperience({
     ...(merchant
       ? [Prisma.sql`LOWER("merchant") = LOWER(${merchant})`]
       : []),
-    ...(query
-      ? [
-          Prisma.sql`(
-            "title" ILIKE ${`%${query}%`} OR "description" ILIKE ${`%${query}%`}
-            OR "merchant" ILIKE ${`%${query}%`}
-          )`,
-        ]
-      : []),
+    // Mesma logica do searchFilter: AND entre termos, OR entre
+    // variantes de acento, cada variante em titulo/descricao/loja.
+    ...(query && !searchGroups.length
+      ? [Prisma.sql`false`]
+      : searchGroups.map(
+      (variants) => Prisma.sql`(
+        ${Prisma.join(
+          variants.flatMap((v) => [
+            Prisma.sql`"title" ILIKE ${`%${v}%`}`,
+            Prisma.sql`"description" ILIKE ${`%${v}%`}`,
+            Prisma.sql`"merchant" ILIKE ${`%${v}%`}`,
+          ]),
+          " OR ",
+        )}
+      )`,
+    )),
   ];
 
   // Sync incremental em background: nao bloqueia a resposta.
@@ -678,8 +695,8 @@ export async function HomeExperience({
             },
             {
               icon: <IconClock className="h-5 w-5 text-emerald-600" />,
-              title: "Aviso de afiliado",
-              text: "Nossos links são de parceiro: podemos receber comissão pela compra, sem custo extra para você.",
+              title: "Atualizado todo dia",
+              text: "Preços e cupons são conferidos diariamente — oferta vencida sai do ar na hora.",
             },
           ].map((c) => (
             <div
