@@ -51,7 +51,7 @@ export default function PoliticaPrivacidadePage() {
             </li>
             <li>
               <strong>Dados de conta admin</strong>: e-mail e credenciais de
-              acesso ao painel, gerenciados pelo Supabase Auth.
+              acesso ao painel, armazenados com senha criptografada.
             </li>
           </ul>
         </section>
@@ -88,10 +88,43 @@ export default function PoliticaPrivacidadePage() {
           </h2>
           <p>
             Não vendemos seus dados. Compartilhamos apenas o necessário com
-            operadores que nos auxiliam (hospedagem Vercel, banco Supabase,
-            autenticação) e com as lojas parceiras quando você clica em um link
+            operadores que nos auxiliam (hospedagem e banco de dados do
+            próprio site) e com as lojas parceiras quando você clica em um link
             de oferta — nesse caso, a loja recebe os dados padrão de navegação
             (URL de origem, etc.) para atribuição de comissão.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="mb-1.5 text-base font-bold text-zinc-800 dark:text-zinc-100">
+            Publicidade e cookies de terceiros
+          </h2>
+          <p>
+            Usamos o Google Analytics e podemos usar o Meta Pixel e Google Ads
+            para medir audiência e veicular anúncios personalizados. Fornecedores
+            de anúncios de terceiros, incluindo o Google, usam cookies para
+            veicular anúncios baseados nas suas visitas anteriores a este site e
+            a outros sites. Você pode desativar a publicidade personalizada do
+            Google nas{" "}
+            <a
+              href="https://adssettings.google.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-emerald-600 hover:underline"
+            >
+              Configurações de Anúncios do Google
+            </a>{" "}
+            ou em{" "}
+            <a
+              href="https://www.aboutads.info/choices/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-emerald-600 hover:underline"
+            >
+              www.aboutads.info/choices
+            </a>
+            . Também é possível recusar cookies no navegador ou limpando os
+            dados de navegação.
           </p>
         </section>
 

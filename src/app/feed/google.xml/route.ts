@@ -68,7 +68,7 @@ export async function GET() {
       <title>${esc(p.title.slice(0, 150))}</title>
       <description>${esc((p.description ?? p.title).slice(0, 5000))}</description>
       <link>${esc(link)}</link>
-      <g:image_link>${esc(p.imageUrl!)}</g:image_link>
+      <g:image_link>${esc(encodeURI(p.imageUrl!))}</g:image_link>
       <g:price>${esc(price)}</g:price>
       ${hasSale ? `<g:sale_price>${esc(salePrice)}</g:sale_price>` : ""}
       <g:availability>in_stock</g:availability>
