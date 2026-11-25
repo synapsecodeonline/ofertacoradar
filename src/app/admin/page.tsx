@@ -176,6 +176,7 @@ export default async function AdminPage() {
     evClk7d,
     subsTotal,
     recentSubs,
+    searchAlertRows,
     utmRows,
     topProducts,
     topMerchants,
@@ -210,6 +211,23 @@ export default async function AdminPage() {
         select: { email: true, createdAt: true },
       })
       .catch(() => [] as { email: string; createdAt: Date }[]),
+    // fila "avise-me": termos buscados sem resultado, agrupados
+    prisma.searchAlert
+      .groupBy({
+        by: ["query"],
+        where: { notifiedAt: null },
+        _count: { email: true },
+        _max: { attempts: true },
+        _min: { createdAt: true },
+        orderBy: { _min: { createdAt: "asc" } },
+        take: 30,
+      })
+      .catch(() => [] as {
+        query: string;
+        _count: { email: number };
+        _max: { attempts: number | null };
+        _min: { createdAt: Date | null };
+      }[]),
     // canais de trafego (UTM) — ultimos eventos de pageview
     prisma.event
       .findMany({
@@ -545,6 +563,36 @@ export default async function AdminPage() {
                   <span className="font-mono text-xs">{s.email}</span>
                   <span className="text-xs text-zinc-400">
                     {s.createdAt.toLocaleDateString("pt-BR")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        {/* Fila "avise-me quando tiver" — o job das 11h raspa esses termos */}
+        <Card title={`Fila de busca — avise-me (${searchAlertRows.length})`}>
+          {searchAlertRows.length === 0 ? (
+            <p className="text-sm text-zinc-400">
+              Nenhum termo na fila. Buscas sem resultado com email cadastrado aparecem aqui.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {searchAlertRows.map((r) => (
+                <li
+                  key={r.query}
+                  className="flex items-center justify-between gap-3 rounded-lg px-1.5 py-1"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">“{r.query}”</p>
+                    <p className="text-[11px] text-zinc-400">
+                      {r._min.createdAt
+                        ? `desde ${r._min.createdAt.toLocaleDateString("pt-BR")}`
+                        : ""}
+                      {` · tentativas: ${r._max.attempts ?? 0}`}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                    {r._count.email} email{r._count.email === 1 ? "" : "s"}
                   </span>
                 </li>
               ))}

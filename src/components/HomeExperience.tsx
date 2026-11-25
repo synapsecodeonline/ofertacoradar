@@ -18,6 +18,7 @@ import CategoryNav from "@/components/CategoryNav";
 import HashLink from "@/components/HashLink";
 import CatalogScrollOnNav from "@/components/CatalogScrollOnNav";
 import NotifySearchForm from "@/components/NotifySearchForm";
+import BlackFridayBanner from "@/components/BlackFridayBanner";
 import { Suspense } from "react";
 import { memoTtl } from "@/lib/memo";
 import { termGroups } from "@/lib/search-terms";
@@ -459,6 +460,9 @@ export async function HomeExperience({
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4">
+      {/* Banner Black Friday — some fora da janela do evento */}
+      {!dayOnly && <BlackFridayBanner />}
+
       {/* Cabecalho da visao de catalogo: titulo da fonte + busca */}
       {!dayOnly && (
         <section className="-mx-4 mb-5 rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white px-4 py-4 sm:mb-8 sm:px-5 sm:py-8 dark:border-emerald-900/40 dark:from-emerald-950/30 dark:via-teal-950/10 dark:to-zinc-900">
