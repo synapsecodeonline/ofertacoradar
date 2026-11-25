@@ -14,9 +14,9 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 |---|---|
 | Framework | Next.js 16 (App Router, Turbopack, `cacheComponents` off) |
 | UI | React 19 + Tailwind CSS 4 |
-| Banco | PostgreSQL (Supabase) via Prisma 6 (`prisma-client-js`) |
-| Auth | Supabase Auth (somente `/admin` e `/login`) |
-| Deploy | **Docker local** (WSL2) + Cloudflare Tunnel — Vercel pausada por CPU (free tier) |
+| Banco | PostgreSQL local dedicado `pg-site` (Docker, rede própria) via Prisma 6 (`prisma-client-js`, schema `ofertacoradar`) |
+| Auth | Allowlist de email (`ADMIN_EMAILS`) — somente `/admin` e `/api/admin/*` |
+| Deploy | **Docker local** (WSL2) + Cloudflare Tunnel — site + Chatwoot + Postgres + scrapers, tudo no PC |
 | Sync 24/7 | cron-job.org → `GET /api/cron/sync?key=$CRON_SECRET` a cada 1min |
 | Rotinas agendadas | **cron-job.org → GitHub Actions** (grátis): kit diário 8h BRT + recategorização dom 6h BRT — ver `.github/workflows/` |
 | Saúde das rotinas | healthchecks.io (`KIT_HEALTHCHECK_URL`) — alerta se o kit não rodar |
@@ -38,7 +38,7 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 ```bash
 npm install          # também roda `prisma generate` no postinstall
 # crie o .env com DATABASE_URL + chaves das fontes (ver seção de variáveis)
-npm run db:push      # aplica o schema no Postgres (pode falhar no pooler — ver nota)
+npm run db:push      # aplica o schema no Postgres local `pg-site`
 npm run sync         # opcional: sync manual via scripts/sync.ts
 npm run dev          # http://localhost:3000
 ```
@@ -50,7 +50,8 @@ npm run dev          # http://localhost:3000
 | Serviço | Papel |
 |---|---|
 | **Docker local** (`deploy/site/`) | Hosting do Next.js (standalone) + `/api/cron/sync` — exposto via Cloudflare Tunnel (`ofertacoradar.com.br` → `site-web:3000`) |
-| **Supabase** | PostgreSQL (Product, Click, ScriptState…) + Auth `/admin` |
+| **Postgres `pg-site`** (`deploy/` root compose) | Banco do catálogo — container próprio, rede `ofertacorador-db`, volume `pg-site-data`. Substituiu o Supabase (nov/2026) por quota de egress. Dump em `backups/` |
+| **Chatwoot** (`deploy/chatwoot/`) | Atendimento 24/7 self-hosted + bot IA (`deploy/chatwoot/bot/`) — `chat.ofertacoradar.com.br` |
 | **GitHub Actions** | Executa kit diário e recategorização (grátis) |
 | **cron-job.org** | Gatilhos: sync a cada 1min + dispatch dos workflows no horário exato |
 | **Resend** | Email do kit — `kit@ofertacoradar.com.br` (domínio verificado) |
@@ -58,12 +59,11 @@ npm run dev          # http://localhost:3000
 | **Search Console / Merchant Center / GA4** | SEO, Google Shopping feed, analytics |
 | **Lomadee / Mercado Livre / Awin / Amazon / SerpApi** | Fontes de afiliado e dados de produto |
 
-**O que roda local:** apenas o scrape Amazon 7h — agora em **Docker**
-(`deploy/amazon/`, IP residencial pois a Amazon bloqueia datacenter) —
-o **Chatwoot self-hosted** (`deploy/chatwoot/`, WSL2 + Docker, exposto
-em `chat.ofertacoradar.com.br` via Cloudflare Tunnel nomeado — widget
-de chat embutido no site via `ChatwootWidget.tsx`) e o
-ambiente de dev (`npm run dev`). Todo o resto é nuvem.
+**Tudo roda local** no PC (WSL2 + Docker): site (`site-web`), banco
+(`pg-site`), Chatwoot completo + bot IA, scrapers ML/Amazon via cron e
+dispatcher de scrape. Exposição pública só via Cloudflare Tunnel.
+**Consequência**: PC desligado/sem internet = site e chat fora do ar.
+Migração para VPS está planejada (arquitetura pronta para replicar).
 
 ---
 
@@ -75,9 +75,13 @@ ambiente de dev (`npm run dev`). Todo o resto é nuvem.
 | `/cupons` | route handler | Redirect 302 → `/?aba=cupons` (a página de cupons virou aba da home; redirect preserva links/SEO antigos). |
 | `/produto/[id]` | página | Detalhe: preço, cupom copiável, countdown, prova social, relacionados, share, JSON-LD `Product`+`BreadcrumbList`. Dispara sync em `after()`. |
 | `/ir/[id]` | route handler | Redirect 302 para a loja **registrando clique** (pulando admin logado e bots). `?src=` → `utm_source`. Por fonte: `ml:` → `matt_tool`/`matt_word`; `amz:` → força `?tag=`; `prod-lomadee:` sem affiliateUrl → shortener `lmdee.link`. |
-| `/admin` | página | Painel restrito a logados (Supabase): KPIs, gráficos, status de sync por fonte com erros, produtos sem imagem, botão "Sincronizar agora" (todas as fontes), **formulário de cadastro manual Amazon**, export CSV. Auto-refresh (15s durante sync, 60s ocioso). |
-| `/login` | página | Login Supabase (email/senha) — único acesso ao `/admin`. |
-| `/api/pv` | route handler | Pageviews do `PageViewTracker` → `Click` no produto sentinela `internal:pageview`. Ignora bots (`isBot`) e admin logado (cookie + `supabase.auth.getUser()`). |
+| `/admin` | página | Painel restrito à allowlist (`ADMIN_EMAILS`): KPIs, gráficos, status de sync por fonte com erros, produtos sem imagem, botão "Sincronizar agora", **formulário de cadastro manual Amazon**, export CSV. Auto-refresh (15s durante sync, 60s ocioso). |
+| `/admin/servicos` | página | Monitor de serviços internos/externos (site, chat, GH Actions, syncs, scrapers) com ações. |
+| `/login` | página | Login — valida e-mail contra a allowlist. |
+| `/api/pv` | route handler | Pageviews do `PageViewTracker` → `Click` no produto sentinela `internal:pageview`. Ignora bots (`isBot`) e admin logado. Rate limit in-memory. |
+| `/api/img` | route handler | **Proxy de imagens** (`?u=<url>`): baixa server-side com UA de browser, cache 24h em memória, anti-SSRF. Usado pelo feed GMC — resolve URLs com espaços e CDNs que bloqueiam Googlebot. |
+| `/api/search` | route handler | Busca rápida de produtos (autocomplete). Rate limit. |
+| `/api/notify` | route handler | Notificações do site. Rate limit. |
 | `/api/admin/sync` | route handler | POST (login): inicia sync de **todas** as fontes configuradas; retorna status por fonte e roda em `after()`. |
 | `/api/admin/amz` | route handler | POST (login): `action=lookup` (metadados via SerpApi/scrape) e `action=add` (cadastra `amz:{ASIN}`). |
 | `/api/admin/export` | route handler | GET (login): CSV dos cliques dos últimos 30 dias. |
@@ -88,14 +92,14 @@ ambiente de dev (`npm run dev`). Todo o resto é nuvem.
 | `/api/health` | route handler | Health check `{ok:true}`. |
 | `/api/instagram/kit` | route handler | Kit de conteúdo Instagram (login): top produtos + `cardUrl` + caption. |
 | `/ofertas` | página | **Link-in-bio** estilo Linktree: perfil, provas sociais ao vivo (ofertas ativas + última sync), links rápidos, "terminando em 24h", categorias e destaques. |
-| `/feed/google.xml` | route handler | Feed **Google Shopping** (RSS 2.0 + namespace `g:`): ~21k produtos, `price`/`sale_price` corretos, `brand` extraída do título (`src/lib/brands.ts`), links canônicos. Configurado no Merchant Center com busca programada diária. |
+| `/feed/google.xml` | route handler | Feed **Google Shopping** (RSS 2.0 + namespace `g:`): ~16,5k produtos. `image_link` via proxy `/api/img`, títulos limpos de texto promocional (`cleanTitle`), `identifier_exists=false`, descrição ≤2500 chars. Cache 1h em memória. |
 | `/sitemap.xml` | metadata route | **Índice** de sitemaps: `/sitemaps/pages` (rotas estáticas + categorias) + `/sitemaps/produtos/[page]` (1.000 URLs/produto cada). |
 | `/robots.txt` | metadata route | Libera tudo exceto `/ir/`; aponta para o sitemap. |
 
 ### `/ir/[id]` em detalhe
 
 1. Busca `Product` ativo; senão → `/`.
-2. Em `after()`: pula bots (`isBot`) e admin logado (sessão Supabase validada de verdade), senão grava `Click`.
+2. Em `after()`: pula bots (`isBot`) e admin logado, senão grava `Click`.
 3. `ml:*` → página de catálogo `/p/{id}` com `matt_tool`/`matt_word` (comissão no programa ML).
 4. `amz:*` → URL do produto com `?tag=$AMZ_TAG` forçado.
 5. `prod-lomadee:*` sem `affiliateUrl` → `POST /affiliate/shortener/url` (cache `TrackedLink`).
@@ -224,12 +228,12 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 - Paginação `?pagina=` (24–48 itens/página conforme a visão).
 - Cards com logo da loja, badge de fonte, desconto, cupom, urgência e prova social (cliques 30d ≥ 3).
 - Página de produto: preço, economia, "por que aproveitar agora", cupom copiável, countdown, relacionados, share WhatsApp, imagens p/ Instagram (login) e JSON-LD.
-- Tema claro/escuro, barra de categorias expansível, skeleton de loading.
+- Tema claro/escuro, barra de categorias expansível, **um único overlay de loading** (boot + navegação — skeletons de página removidos).
 
 ### Estatísticas e privacidade do `/admin`
 
 - `Click` guarda pageviews (sentinela `internal:pageview`) e cliques de afiliado.
-- **Não conta**: admin logado (sessão Supabase validada via `getUser` em `/api/pv` e `/ir`), bots/crawlers (`isBot` em `src/lib/bots.ts` — headless, Googlebot, SEO bots, previews de WhatsApp/Telegram etc.).
+- **Não conta**: admin logado (cookie + allowlist validada em `/api/pv` e `/ir`), bots/crawlers (`isBot` em `src/lib/bots.ts` — headless, Googlebot, SEO bots, previews de WhatsApp/Telegram etc.).
 - Comissões/receita vêm das **APIs das próprias redes** (`src/lib/reports.ts`) — não são dados locais.
 
 ### Imagens e qualidade do catálogo
@@ -267,7 +271,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 
 | Var | Obrigatória | Descrição |
 |---|---|---|
-| `DATABASE_URL` | ✅ | Postgres (Supabase) — pooled (`pgbouncer`, `connection_limit=5`) |
+| `DATABASE_URL` | ✅ | Postgres local `pg-site` — `127.0.0.1:5432` p/ scripts; container `site-web` usa `pg-site:5432` via override no compose |
 | `LOMADEE_API_KEY` | uma das duas* | API affiliate Lomadee (`x-api-key`) — habilita sync incremental + shortener |
 | `LOMADEE_API_URL` | não | default `https://api.lomadee.com.br` |
 | `LOMADEE_PRODUCTS` | não | `=1` importa catálogo `/affiliate/products` no sync **manual** |
@@ -284,7 +288,11 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 | `AWIN_FEEDS` | não | feeds de produtos Awin — JSON array (`[{"url","advertiser","awinmid"}]`) ou URLs separadas por `;`. Habilita sync `aw:` |
 | `AWIN_AFFID` | não | publisher ID da Awin — monta deep link `cread.php` quando o feed não traz link rastreado |
 | `NEXT_PUBLIC_SITE_URL` | recomendado | URL canônica — sitemap/canonical/OG/JSON-LD |
-| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | auth do `/admin` |
+| `ADMIN_EMAILS` | recomendado | allowlist de e-mails admin (csv) — fallback `KIT_EMAIL`; fail-closed sem as duas |
+| `NEXT_PUBLIC_GA_ID` | não | Google Analytics 4 |
+| `NEXT_PUBLIC_META_PIXEL_ID` | não | Meta Pixel (vazio hoje) |
+| `NEXT_PUBLIC_CHATWOOT_BASE_URL` / `NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN` | não | widget de chat (default `chat.ofertacoradar.com.br`) |
+| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | legado | não usado — auth é allowlist; mantido no `.env.example` por compatibilidade |
 | `NEXT_PUBLIC_INSTAGRAM_URL` | não | link do Instagram |
 | `RESEND_API_KEY` | kit | chave Resend — envio do kit diário por email |
 | `KIT_EMAIL` | kit | destinatário(s) do kit (vírgula separa vários) |
@@ -308,7 +316,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 
 ### Por fonte
 
-- **Lomadee** (`maybeSyncLomadee`): fases `brands → campaigns → products → reconciliação → validação de links+imagens`.
+- **Lomadee** (`maybeSyncLomadee` em `src/lib/syncer.ts`): **dois ciclos independentes** na `SyncState` — `main` (`brands → campaigns → products → done`, atualiza catálogo e preços) e `links` (validação HTTP de link+imagem em ciclo próprio). O ciclo `links` é separado porque a validação de ~15 mil produtos levava ~17h e segurava a atualização de preços em ~1x/dia.
 - **Mercado Livre** (`maybeSyncML`): fases `q:{índice}` sobre `ML_QUERIES` (~54 termos).
 - **Amazon** (`maybeSyncAmazon`, em `src/lib/amazon.ts`): `SearchItems` por keywords; reconcilia `amz:` ausentes só em ciclo completo.
 - Validação contínua remove produto com **link ou imagem** quebrados (ver "Imagens e qualidade").
@@ -321,7 +329,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 
 ### Scraper Amazon local (`scripts/amz-scrape.ts` → `npm run amz:scrape`)
 
-A Amazon bloqueia IP de datacenter (Vercel retorna 503/captcha), então o catálogo `amz:` pode ser alimentado por **scraping rodado na sua máquina** (IP residencial):
+A Amazon bloqueia IP de datacenter (Cloudflare Tunnel/host cloud retorna 503/captcha), então o catálogo `amz:` é alimentado por **scraping rodado na sua máquina** (IP residencial) — em Docker `deploy/amazon/` com fallback local:
 
 ```bash
 npm run amz:scrape -- --dry        # testa: lista produtos sem gravar
@@ -378,7 +386,7 @@ npx tsc --noEmit   # typecheck
 docker compose -f deploy/site/docker-compose.yml up -d --build   # deploy manual (rebuild)
 ```
 
-> `npm run db:push` pode falhar no pooler do Supabase (role sem ownership); alternativa: `ALTER TABLE` via `$executeRawUnsafe` ou linhas auxiliares no `SyncState` (padrão `:beat`/`:err`).
+> O Postgres local `pg-site` aceita `db push` sem problema (sem pooler, role dono). Tabelas vivem no schema `ofertacoradar` (`@@schema` em todos os models) — o `search_path` cobre queries sem qualificação.
 
 ---
 
@@ -396,9 +404,14 @@ src/
     categoria/[slug]/           # paginas de categoria indexaveis
     ofertas/                    # link-in-bio estilo Linktree
     feed/google.xml/            # feed Google Shopping (RSS + g:)
-    login/                       # login Supabase
+    login/                       # login (allowlist)
+    politica-de-privacidade/     # LGPD + disclosures de ads (Google)
+    politica-de-devolucao/       # política de devolução/troca
     api/
       pv/route.ts                # pageviews (sentinela, ignora bot/admin)
+      img/route.ts               # proxy de imagens p/ feed GMC
+      search/route.ts            # autocomplete de busca
+      notify/route.ts            # notificações
       cron/sync/route.ts         # ping externo → maybeSync*
       admin/sync|amz|export/     # admin: sync forçado, cadastro Amazon, CSV
       card/[id]/route.tsx        # PNG social (login)
@@ -406,8 +419,9 @@ src/
       ml-auth/start|callback/    # OAuth ML
       instagram/kit/             # kit Instagram (login)
       health/route.ts
-    layout.tsx                   # nav, footer, metadata global, verifications
-    sitemap.ts / robots.ts / loading.tsx / not-found.tsx
+    layout.tsx                   # nav, footer, metadata global, verifications,
+                                 # overlay de boot (loader único)
+    sitemap.ts / robots.ts / not-found.tsx   # loading.tsx removido — loader único no layout
   components/                    # HomeExperience, ProductCard, AdminAmzForm,
                                  # AdminSyncButton, PageViewTracker, FeaturedCarousel,
                                  # SearchBar, CategoryNav, CountdownTimer, etc.
@@ -429,7 +443,7 @@ scripts/
   sync.ts / checklinks.ts / recheck.ts / recategorize.ts / dedup.ts / ml-auth.ts
   daily-kit.ts                  # kit diario: reel ffmpeg + cards + email Resend
   kit-cron.sh / amz-cron.sh     # wrappers de cron local (so o amz usa hoje)
-  migration-*.sql               # DDL manual p/ Supabase SQL Editor
+  migration-*.sql               # DDL/índices aplicados manualmente no pg-site
 .github/workflows/
   kit.yml                       # kit diario 8h BRT (Actions, gratis)
   recategorize.yml              # reclassificacao dom 6h BRT
@@ -450,7 +464,7 @@ prisma/schema.prisma
 - [ ] Amazon PA-API quando a conta Creators atingir 10 vendas/30 dias (credenciais `AMZ_API_KEY`/`AMZ_API_SECRET`)
 - [ ] Reconciliar conversões via API `/orders` Lomadee (cliques → vendas → receita real)
 - [x] Páginas `/categoria/[slug]` indexáveis (SEO)
-- [x] Google Shopping feed — `/feed/google.xml` no Merchant Center (~20k aprovados)
+- [x] Google Shopping feed — `/feed/google.xml` no Merchant Center; `image_link` via proxy `/api/img` + títulos limpos de texto promocional (nov/2026). Acompanhar reprocessamento e desaprovações por item
 - [ ] Usar `/api/card/[id]` como `og:image` por produto
 - [ ] Postagem automática no Instagram via API Meta (aguarda app review)
 - [ ] Amazon: scrape local roda em cron da máquina; migrar para API (PA-API/SerpApi) ou cortar quando a conta estiver ociosa
