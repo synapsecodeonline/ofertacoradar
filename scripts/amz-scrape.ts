@@ -54,16 +54,19 @@ const arg = (name: string) => {
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
 // --queries "a,b,c" substitui SOURCES por buscas /s?k= das
-// palavras-chave (rodada direcionada pedida no admin)
+// palavras-chave (rodada direcionada pedida no admin). Vai FUNDO:
+// 5 paginas por termo — o admin espera o catalogo todo, nao so
+// os 2 primeiros resultados.
 const CUSTOM_QUERIES = (arg("queries") ?? "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
 const SOURCES_ALL = CUSTOM_QUERIES.length
-  ? CUSTOM_QUERIES.flatMap((q) => [
-      `https://www.amazon.com.br/s?k=${encodeURIComponent(q)}`,
-      `https://www.amazon.com.br/s?k=${encodeURIComponent(q)}&page=2`,
-    ])
+  ? CUSTOM_QUERIES.flatMap((q) =>
+      Array.from({ length: 5 }, (_, i) =>
+        `https://www.amazon.com.br/s?k=${encodeURIComponent(q)}${i ? `&page=${i + 1}` : ""}`,
+      ),
+    )
   : SOURCES;
 const MAX_PAGES = Number(arg("pages") ?? SOURCES_ALL.length);
 const DELAY = Number(arg("delay") ?? 5000);

@@ -42,11 +42,6 @@ const arg = (n: string) => {
   const i = process.argv.indexOf(`--${n}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
-const MAX_PAGES = Number(arg("pages") ?? 1);
-const DELAY = Number(arg("delay") ?? 5000);
-const ONLY = arg("only")?.toLowerCase();
-const DRY = process.argv.includes("--dry");
-const MAX_NEW = Number(arg("max-new") ?? Infinity);
 // --queries "a,b,c" substitui a lista padrao (rodada direcionada
 // pedida pelo botao do admin com palavras-chave do usuario)
 const CUSTOM_QUERIES = (arg("queries") ?? "")
@@ -54,6 +49,17 @@ const CUSTOM_QUERIES = (arg("queries") ?? "")
   .map((s) => s.trim())
   .filter(Boolean);
 const QUERIES_ALL = CUSTOM_QUERIES.length ? CUSTOM_QUERIES : QUERIES;
+// Rodada direcionada (--queries) vai FUNDO: 6 paginas/query (~288
+// itens) — pedido do admin espera o catalogo todo do termo, nao so
+// o top 48. O cron padrao continua raso (1 pagina) p/ nao queimar
+// a sessao ML.
+const MAX_PAGES = Number(
+  arg("pages") ?? (CUSTOM_QUERIES.length ? 6 : 1),
+);
+const DELAY = Number(arg("delay") ?? 5000);
+const ONLY = arg("only")?.toLowerCase();
+const DRY = process.argv.includes("--dry");
+const MAX_NEW = Number(arg("max-new") ?? Infinity);
 
 // Categorias que o Programa de Afiliados do ML exclui — produto
 // cadastrado nelas NUNCA gera comissao. Sem API de elegibilidade,
