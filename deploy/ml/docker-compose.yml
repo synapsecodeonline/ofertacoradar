@@ -24,5 +24,16 @@ services:
     environment:
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
       - HOME=/root
+      # .env aponta 127.0.0.1 (scripts no host); dentro do container o
+      # Postgres local e alcancado pelo alias pg-site na rede dedicada.
+      - DATABASE_URL=postgresql://ofertacorador:Of3rt4Radar!Local@pg-site:5432/ofertacorador
+    networks:
+      - default
+      - db
     working_dir: /app
     command: ["bash", "deploy/ml/run-scrape.sh"]
+
+networks:
+  db:
+    external: true
+    name: ofertacorador-db
