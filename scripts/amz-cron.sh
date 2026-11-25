@@ -20,7 +20,7 @@ LOG=logs/amz-scrape.log
 [ -f "$LOG" ] && [ "$(stat -c%s "$LOG")" -gt 1048576 ] && tail -c 524288 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 
 echo "===== $(date -Is) [local] =====" >> "$LOG"
-npx tsx --env-file=.env scripts/amz-scrape.ts --max-new 5 >> "$LOG" 2>&1
+npx tsx --env-file=.env scripts/amz-scrape.ts --max-new 10 >> "$LOG" 2>&1
 echo "scrape exit=$? $(date -Is)" >> "$LOG"
 npx tsx --env-file=.env scripts/amz-verify.ts >> "$LOG" 2>&1
 echo "verify exit=$? $(date -Is)" >> "$LOG"

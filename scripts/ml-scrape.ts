@@ -28,10 +28,16 @@ process.env.LD_LIBRARY_PATH = `${join(
 )}:${process.env.LD_LIBRARY_PATH ?? ""}`;
 
 const QUERIES = [
-  "iphone", "notebook", "ps5", "smart tv", "fone de ouvido bluetooth",
-  "airfryer", "perfume", "tenis", "smartwatch", "drone",
-  "geladeira", "lava e seca", "aspirador de po", "cafeteira",
-  "console", "monitor gamer", "cadeira gamer", "tablet",
+  "iphone", "celular", "galaxy s24", "notebook", "notebook gamer",
+  "ps5", "playstation", "nintendo switch", "xbox", "smart tv",
+  "smart tv 55", "fone de ouvido bluetooth", "caixa de som jbl",
+  "echo dot", "echo show", "airfryer", "perfume", "tenis",
+  "smartwatch", "mi band", "drone", "geladeira", "lava e seca",
+  "aspirador de po", "cafeteira", "console", "monitor gamer",
+  "cadeira gamer", "tablet", "power bank", "ssd", "mochila",
+  "oculos de sol", "creatina", "whey protein", "serum facial",
+  "jogo de panelas", "panela de pressao", "garrafa termica",
+  "squeeze", "repetidor wifi", "roteador", "hd externo",
 ];
 const DEAL_PAGES = [
   "https://www.mercadolivre.com.br/mais-vendidos",

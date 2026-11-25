@@ -11,7 +11,7 @@ mkdir -p /app/logs
 echo "===== $(date -Is) [docker] =====" >> "$LOG"
 # "$@" primeiro: --max-new/--queries do dispatcher (admin) tem
 # precedencia — o arg() usa a 1a ocorrencia da flag.
-npx tsx --env-file=.env scripts/amz-scrape.ts "$@" --max-new 5 >> "$LOG" 2>&1
+npx tsx --env-file=.env scripts/amz-scrape.ts "$@" --max-new 10 >> "$LOG" 2>&1
 SC=$?
 echo "scrape exit=$SC $(date -Is)" >> "$LOG"
 npx tsx --env-file=.env scripts/amz-verify.ts >> "$LOG" 2>&1

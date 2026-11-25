@@ -6,8 +6,9 @@ export const dynamic = "force-dynamic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-// POST /api/notify { email, productId? }
-// Captura email para "avise-me quando baixar" / alertas de preco.
+// POST /api/notify { email, productId? } ou { email, query }
+// productId → alerta de preco (Subscriber). query → "avise-me quando
+// tiver" para termo de busca sem resultado (SearchAlert).
 export async function POST(req: Request) {
   try {
     if (!rateLimit(`notify:${clientIp(req)}`, 10)) {
@@ -19,6 +20,7 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => null)) as {
       email?: string;
       productId?: number;
+      query?: string;
     } | null;
     const email = body?.email?.trim().toLowerCase().slice(0, 200) ?? "";
     if (!EMAIL_RE.test(email)) {
@@ -31,16 +33,33 @@ export async function POST(req: Request) {
       typeof body?.productId === "number" && body.productId > 0
         ? body.productId
         : null;
+    const query = body?.query?.trim().replace(/\s+/g, " ").slice(0, 120) ?? "";
 
     try {
-      await prisma.subscriber.upsert({
-        where: { email },
-        create: { email, productId },
-        update: { productId },
-      });
+      if (query.length >= 2 && query.length <= 120) {
+        const q = query.toLowerCase();
+        await prisma.searchAlert.upsert({
+          where: { email_query: { email, query: q } },
+          create: { email, query: q },
+          update: {},
+        });
+        return Response.json({ ok: true });
+      }
+      if (productId) {
+        await prisma.subscriber.upsert({
+          where: { email },
+          create: { email, productId },
+          update: { productId },
+        });
+      } else {
+        await prisma.subscriber.upsert({
+          where: { email },
+          create: { email },
+          update: {},
+        });
+      }
       return Response.json({ ok: true });
     } catch {
-      // Tabela Subscriber ainda nao migrada — nao quebra a UX
       return Response.json(
         { ok: false, error: "Indisponível no momento" },
         { status: 503 },

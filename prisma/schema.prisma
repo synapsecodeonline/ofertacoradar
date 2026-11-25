@@ -126,6 +126,22 @@ model Subscriber {
   @@schema("ofertacoradar")
 }
 
+// "Avise-me quando tiver": usuario buscou termo sem resultado e
+// deixou email. O job diario roda scrape direcionado com o termo
+// e dispara email quando o produto entra no catalogo.
+model SearchAlert {
+  id         Int       @id @default(autoincrement())
+  email      String
+  query      String
+  attempts   Int       @default(0)
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([email, query])
+  @@index([notifiedAt])
+  @@schema("ofertacoradar")
+}
+
 // Historico de preco por produto (sync grava; pagina mostra menor preco).
 model PriceHistory {
   id         Int      @id @default(autoincrement())

@@ -36,16 +36,25 @@ const UA =
 // Buscas /s?k= usam o mesmo data-asin dos cards.
 const SOURCES = [
   "https://www.amazon.com.br/deals",
-  "https://www.amazon.com.br/gp/bestsellers/baby",
-  "https://www.amazon.com.br/s?k=mamadeira",
-  "https://www.amazon.com.br/s?k=mamadeira&page=2",
-  "https://www.amazon.com.br/s?k=mamadeira&page=3",
-  "https://www.amazon.com.br/s?k=toldos",
-  "https://www.amazon.com.br/s?k=toldos&page=2",
   "https://www.amazon.com.br/gp/bestsellers",
   "https://www.amazon.com.br/gp/bestsellers/electronics",
   "https://www.amazon.com.br/gp/bestsellers/kitchen",
   "https://www.amazon.com.br/gp/bestsellers/beauty",
+  "https://www.amazon.com.br/gp/bestsellers/baby",
+  "https://www.amazon.com.br/s?k=celular",
+  "https://www.amazon.com.br/s?k=iphone",
+  "https://www.amazon.com.br/s?k=playstation",
+  "https://www.amazon.com.br/s?k=smart+tv",
+  "https://www.amazon.com.br/s?k=notebook",
+  "https://www.amazon.com.br/s?k=air+fryer",
+  "https://www.amazon.com.br/s?k=fone+bluetooth",
+  "https://www.amazon.com.br/s?k=smartwatch",
+  "https://www.amazon.com.br/s?k=tenis",
+  "https://www.amazon.com.br/s?k=perfume",
+  "https://www.amazon.com.br/s?k=creatina",
+  "https://www.amazon.com.br/s?k=jogo+de+panelas",
+  "https://www.amazon.com.br/s?k=panela+de+pressao",
+  "https://www.amazon.com.br/s?k=echo+dot",
 ];
 
 

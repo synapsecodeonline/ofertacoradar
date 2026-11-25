@@ -58,7 +58,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   Sessão: `scripts/ml-login.ts` salva o perfil persistente
   `~/.config/ofertacoradar/ml-profile2` (expira — refazer login quando
   o scrape logar "sessao provavelmente expirou"). Cron local
-  `scripts/ml-cron.sh` (crontab 9h/21h) → `deploy/ml/` (mesma imagem
+  `scripts/ml-cron.sh` (crontab 9h) → `deploy/ml/` (mesma imagem
   Playwright do `deploy/amazon/`). URLs: `lista.mercadolivre.com.br/{slug}`
   (slug com hífens, offset `_Desde_N` de 48), queries em `QUERIES`.
   `ML_SYNC=0` desliga o loop de API (queima rate limit à toa — sem uso).
@@ -69,6 +69,19 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   local `scripts/scrape-dispatch.sh` (cron 1min, flock) executa no
   host (Docker ou fallback local) e limpa o pedido. Mesmo esquema
   pro Amazon (`deploy/amazon/`).
+- **Cotas diárias**: ML `--max-new 10`/dia (9h) e Amazon `--max-new 10`/dia
+  (7h) — os defaults estão em `deploy/{ml,amazon}/run-scrape.sh` e nos
+  fallbacks `scripts/{ml,amz}-cron.sh`; `--queries` do admin/dispatcher
+  continua fundo e sem cota baixa (o admin passa `--max-new` explícito).
+- **"Avise-me quando tiver"** (`SearchAlert`): busca sem resultado na home
+  mostra `NotifySearchForm` → `POST /api/notify {email, query}` →
+  `scripts/search-alerts.ts` (cron 11h via `search-alerts-cron.sh`, flock)
+  procura no catálogo; se não achar roda scrape direcionado ML+Amazon com o
+  termo (`--queries`, ML `--pages 3 --max-new 15`, AMZ `--max-new 10`) e
+  reprocura; achou → email Resend (`RESEND_*`) com top 3 ofertas e marca
+  `notifiedAt`. `attempts` (max `SEARCH_ALERTS_TRIES`=5) evita loop eterno;
+  `SEARCH_ALERTS_MAX`=4 termos c/ scrape por execução. Status em
+  `ScriptState` key `search-alerts`.
 - Scrape Amazon roda em **Docker** (`deploy/amazon/`, imagem `mcr.microsoft.com/playwright` + repo montado): cron `amz-cron.sh` chama `docker compose run --rm scrape` com fallback local se Docker estiver off. Precisa de IP residencial (Amazon bloqueia datacenter) e sessão em `~/.config/ofertacoradar/amz-state.json` (montada no container). Profile `scrape` — não sobe com `up -d`.
 - **Site self-hosted local** (`deploy/site/`): Next.js `output: standalone` em Docker (`ofertacoradar-site`), container `site-web` na rede `chatwoot_default`, sem porta publicada — acesso só via tunnel. Subir/rebuild: `docker compose --env-file .env -f deploy/site/docker-compose.yml up -d --build` (o `--env-file` alimenta os build args `NEXT_PUBLIC_*`). Vercel pausou a conta free (Fluid CPU 192%) — se voltar pro Pro, é só apontar o DNS de volta (registros A/CNAME na Cloudflare) e remover as rotas do tunnel.
 - **Chatwoot self-hosted local** (`deploy/chatwoot/`, WSL2 + Docker Desktop): compose com `chatwoot/chatwoot:v4.17.1-ce`, **`pgvector/pgvector:pg16`** (obrigatório — schema usa extensão `vector`), redis:7-alpine, caddy. `.env` local (não commitar — tem segredos). Subir: `docker compose up -d`; migrations: `docker compose exec rails bundle exec rails db:chatwoot_prepare`. Exposição pública via container `chatwoot-tunnel` (cloudflared) com **túnel nomeado** `chat.ofertacoradar.com.br` → `rails:3000` **e `ofertacoradar.com.br`/`www` → `site-web:3000`** (o site Next.js também sai por esse túnel — container `site-web` na rede `chatwoot_default`, sem porta publicada); credenciais em `deploy/chatwoot/cloudflared/` (gitignored). DNS na Cloudflare — registros do site "DNS only" (proxy OFF). O túnel serve `chat.` → rails e `ofertacoradar.com.br`/`www` → site-web (ver `cloudflared/config.yml`).

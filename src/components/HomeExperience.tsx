@@ -17,6 +17,7 @@ import {
 import CategoryNav from "@/components/CategoryNav";
 import HashLink from "@/components/HashLink";
 import CatalogScrollOnNav from "@/components/CatalogScrollOnNav";
+import NotifySearchForm from "@/components/NotifySearchForm";
 import { Suspense } from "react";
 import { memoTtl } from "@/lib/memo";
 
@@ -564,6 +565,9 @@ export async function HomeExperience({
               ? "Nenhum cupom ativo no momento. Volte em breve — novos códigos aparecem todo dia."
               : `Nenhum item encontrado com esses filtros. Tente outra busca ou volte mais tarde — o catálogo é atualizado diariamente.`}
           </p>
+          {!isCouponTab && query.trim().length >= 2 && (
+            <NotifySearchForm query={query.trim()} />
+          )}
         </div>
       ) : (
         <>
