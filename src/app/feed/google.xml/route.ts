@@ -19,6 +19,20 @@ const esc = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+// Merchant Center reprova titulo com texto promocional ("GRÁTIS",
+// "OFERTA", "PROMOÇÃO") — limal no feed sem tocar no banco.
+const promoRe = /(?<![\p{L}])(gr[áa]tis|oferta|promo[çc][ãa]o|black friday|compre j[áa]|[úu]ltimas unidades)(?![\p{L}])/giu;
+const cleanTitle = (t: string) => {
+  const cleaned = t
+    .replace(promoRe, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:!?-])/g, "$1")
+    .replace(/^[\s\-–—,.]+|[\s\-–—,.]+$/g, "")
+    .slice(0, 150)
+    .trim();
+  return cleaned || t.slice(0, 150).trim();
+};
+
 export async function GET() {
   // Feed inteiro (~25k produtos com descricao) — caro de gerar e de
   // servir; cache de 1h em memoria evita reconsultar o banco a cada
@@ -53,6 +67,7 @@ export async function GET() {
   const items = products
     .map((p) => {
       const link = `${base}/produto/${p.id}`;
+      const imgProxy = `${base}/api/img?u=${encodeURIComponent(p.imageUrl!)}`;
       const cur = p.currency || "BRL";
       // Semantica Google: price = preco cheio (oldPrice quando ha
       // desconto), sale_price = preco promocional atual. Sem oldPrice,
@@ -65,10 +80,10 @@ export async function GET() {
         brandFromTitle(p.title) ?? p.merchant ?? "Ofertaço Radar";
       return `    <item>
       <g:id>${p.id}</g:id>
-      <title>${esc(p.title.slice(0, 150))}</title>
-      <description>${esc((p.description ?? p.title).slice(0, 5000))}</description>
+      <title>${esc(cleanTitle(p.title))}</title>
+      <description>${esc((p.description ?? p.title).slice(0, 2500))}</description>
       <link>${esc(link)}</link>
-      <g:image_link>${esc(encodeURI(p.imageUrl!))}</g:image_link>
+      <g:image_link>${esc(imgProxy)}</g:image_link>
       <g:price>${esc(price)}</g:price>
       ${hasSale ? `<g:sale_price>${esc(salePrice)}</g:sale_price>` : ""}
       <g:availability>in_stock</g:availability>
