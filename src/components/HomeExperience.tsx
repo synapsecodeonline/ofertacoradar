@@ -50,8 +50,9 @@ const TABS = {
 } as const;
 type Tab = keyof typeof TABS;
 
-// Ordenacoes da aba Produtos: "ofertas" (default) = intercalado por fonte;
-// as demais usam Prisma com orderBy direto (sem interleave).
+// Ordenacoes da aba Produtos: default (sem ?ordem=) = score de
+// atratividade (desconto + bonus de fonte, SQL raw); as demais usam
+// Prisma com orderBy direto.
 const ORDENS = {
   desconto: { discountPct: { sort: "desc", nulls: "last" } },
   recentes: { createdAt: "desc" },
@@ -226,32 +227,25 @@ export async function HomeExperience({
           take: PAGE_SIZE,
           select: CARD_SELECT,
         })
-      : // Produtos: intercalado por fonte — ver interleaveConds acima.
+      : // Produtos: ordena por atratividade — desconto real + bonus
+        // das fontes de oferta quentes (ml/amz sao catalogos pequenos
+        // de deals frescos; sem bonus afundariam no mar de prod-lomadee).
+        // Item sem desconto nao compete com oferta de verdade.
         prisma.$queryRaw<CardProduct[]>`
-          WITH filtered AS (
-            SELECT p.*,
-              CASE
-                WHEN p."externalId" LIKE 'prod-lomadee:%' THEN 0
-                WHEN p."externalId" LIKE 'camp-lomadee:%' THEN 1
-                WHEN p."externalId" LIKE 'ml:%' THEN 2
-                WHEN p."externalId" LIKE 'aw:%' THEN 3
-                WHEN p."externalId" LIKE 'amz:%' THEN 4
-                ELSE 5
-              END AS src
-            FROM "ofertacoradar"."Product" p
-            WHERE ${Prisma.join(interleaveConds, " AND ")}
-          ),
-          ranked AS (
-            SELECT *, ROW_NUMBER() OVER (
-              PARTITION BY src
-              ORDER BY "discountPct" DESC NULLS LAST, id DESC
-            ) - 1 AS rn
-            FROM filtered
-          )
-          SELECT "id", "externalId", "title", "imageUrl", "price", "oldPrice",
-            "discountPct", "currency", "merchant", "couponCode", "endsAt"
-          FROM ranked
-          ORDER BY rn, "discountPct" DESC NULLS LAST, id DESC
+          SELECT p."id", p."externalId", p."title", p."imageUrl", p."price",
+            p."oldPrice", p."discountPct", p."currency", p."merchant",
+            p."couponCode", p."endsAt"
+          FROM "ofertacoradar"."Product" p
+          WHERE ${Prisma.join(interleaveConds, " AND ")}
+          ORDER BY
+            (COALESCE(p."discountPct", 0) + CASE
+              WHEN p."discountPct" > 0 AND p."externalId" LIKE 'ml:%' THEN 12
+              WHEN p."discountPct" > 0 AND p."externalId" LIKE 'amz:%' THEN 12
+              WHEN p."discountPct" > 0 AND p."externalId" LIKE 'camp-lomadee:%' THEN 5
+              ELSE 0
+            END) DESC,
+            p."discountPct" DESC NULLS LAST,
+            p.id DESC
           LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}
         `,
     prisma.product.count({ where: listWhere }),
