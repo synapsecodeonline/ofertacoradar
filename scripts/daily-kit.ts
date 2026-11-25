@@ -768,7 +768,7 @@ async function main() {
   // Pool tematico busca direto no banco por categoria canonica —
   // o pool geral (top por cliques/desconto) nao alcanca nichos.
   const [pool, themedRaw] = await withRetry(() =>
-    Promise.all([getInstagramPool(80), getThemedPool(theme.cats, 40)]),
+    Promise.all([getInstagramPool(80), getThemedPool(theme.cats, 120)]),
   );
   // Pool tematico traz falsos positivos do classificador — so
   // entram os que o titulo confirma o tema.
@@ -832,15 +832,34 @@ async function main() {
   // quando o top ja saiu nos kits anteriores, o kit encolhia (ja saiu
   // com 1 oferta = 2 imagens). Se faltar item, busca um pool profundo
   // e completa respeitando a MESMA exclusao de ids/familias.
+  // COM TEMA: o refill tambem tem que ser do tema — completar com
+  // produto aleatorio foi o que mandou fone de ouvido num kit de
+  // beleza. So o tema generico (ACHADINHOS) usa o pool geral.
+  const genericTheme = themeUsed.re === TODOS_RE;
+  // Dinamico: le themeUsed na hora da chamada — o fallback p/ ACHADINHOS
+  // abaixo troca o tema e o reserve precisa respeitar o tema final.
+  const inThemeUsed = (it: KitItem) =>
+    themeUsed.re === TODOS_RE ||
+    (themeUsed.cats.includes(canonicalCategory(it.category)) &&
+      themeUsed.re.test(it.title) &&
+      !themeUsed.veto?.test(it.title));
   let deepItems: KitItem[] = [];
+  let deepThemed: KitItem[] = [];
   if (!idsArg && items.length < 4) {
     const excl = sentWithin(sent, winUsed);
-    const deep = await withRetry(() => getInstagramPool(400));
-    deepItems = deep.items;
     const haveIds = new Set(items.map((it) => it.id));
     const haveFams = new Set(items.map((it) => familyKey(it.title)));
+    const candidates = genericTheme
+      ? ((deepItems = (await withRetry(() => getInstagramPool(400))).items),
+        deepItems)
+      : ((deepThemed = (await withRetry(() =>
+          getThemedPool(themeUsed.cats, 200),
+        )).filter(
+          (it) => hasRealDiscount(it) && inThemeUsed(it),
+        )),
+        deepThemed);
     const refill = pickDiverse(
-      deep.items
+      candidates
         .filter(
           (it) =>
             hasRealDiscount(it) &&
@@ -854,10 +873,27 @@ async function main() {
     );
     if (refill.length > 0) {
       console.log(
-        `Kit com ${items.length} itens — completando com ${refill.length} do pool profundo.`,
+        `Kit com ${items.length} itens — completando com ${refill.length} ${genericTheme ? "do pool profundo" : "do pool tematico profundo"}.`,
       );
       items = [...items, ...refill];
     }
+  }
+
+  // Se o tema nao fechou 4 ofertas novas nem no pool profundo, o kit
+  // inteiro vira ACHADINHOS (rotulado no email) — melhor que mandar
+  // tema pela metade com produto aleatorio no meio.
+  if (!idsArg && items.length < 4 && !genericTheme) {
+    themeUsed = { dia, ...THEMES[0] };
+    const excl = sentWithin(sent, SENT_KEEP_DAYS);
+    items = pickDiverse(
+      pool.items
+        .filter((it) => hasRealDiscount(it) && !isSent(excl, it))
+        .sort((a, b) => kitScore(b) - kitScore(a)),
+      (it) => it.source,
+      4,
+    );
+    themeNote = `Hoje havia poucas ofertas de ${theme.nome} — mandamos os maiores descontos gerais. `;
+    console.log(`Tema ${theme.nome} sem 4 ofertas novas — usando ACHADINHOS.`);
   }
 
   // Garantia absoluta: TODO email tem EXATAMENTE 4 produtos e cada
@@ -870,11 +906,15 @@ async function main() {
     const cardKey = process.env.CRON_SECRET ?? "";
     const excl = sentWithin(sent, winUsed);
     const seenRes = new Set<number>();
-    const reserve = [...base, ...deepItems]
+    const reserve = [...base, ...deepItems, ...deepThemed]
       .filter((it) => {
         if (seenRes.has(it.id)) return false;
         seenRes.add(it.id);
-        return hasRealDiscount(it) && !isSent(excl, it);
+        return (
+          hasRealDiscount(it) &&
+          !isSent(excl, it) &&
+          inThemeUsed(it)
+        );
       })
       .sort((a, b) => kitScore(b) - kitScore(a));
 
