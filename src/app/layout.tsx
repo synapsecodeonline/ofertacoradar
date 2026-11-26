@@ -11,6 +11,7 @@ import PageViewTracker from "@/components/PageViewTracker";
 import ChatwootWidget from "@/components/ChatwootWidget";
 import DbStatusBanner from "@/components/DbStatusBanner";
 import NavProgress from "@/components/NavProgress";
+import PendingAlertsGuard from "@/components/PendingAlertsGuard";
 import SkipLink from "@/components/SkipLink";
 
 const geistSans = Geist({
@@ -241,6 +242,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <PageViewTracker />
         <ChatwootWidget />
         <NavProgress />
+        <PendingAlertsGuard />
       </body>
     </html>
   );

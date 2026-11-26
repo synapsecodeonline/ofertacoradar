@@ -4,6 +4,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { IconSearch } from "@/components/Icons";
 import { scrollToCatalogOnNav } from "@/components/HashLink";
+import AlertSignup from "@/components/AlertSignup";
+import { removeAlert } from "@/lib/alerts-client";
 
 type Suggest = {
   products: {
@@ -60,6 +62,9 @@ export default function SearchBar({
         setSug(data);
         setOpen(true);
         setHi(-1);
+        // Achou no catalogo: se esse termo estava na fila de cadastro,
+        // nao precisa mais do alerta de saida.
+        if (data.products.length > 0) removeAlert(term);
       } catch {
         /* silencioso */
       }
@@ -168,11 +173,18 @@ export default function SearchBar({
             role="listbox"
             className="absolute left-0 right-0 top-full z-50 mt-1 max-h-80 overflow-y-auto rounded-xl border border-zinc-200 bg-white py-1 shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
           >
-            {sug && sug.products.length === 0 && sug.merchants.length === 0 && (
-              <li className="px-3 py-2 text-xs text-zinc-500 dark:text-zinc-400">
-                Nada no catálogo para “{q.trim()}” — busque direto na loja:
+            {!sug && (
+              <li className="px-3 py-2 text-xs text-zinc-400">
+                Buscando…
               </li>
             )}
+            {sug &&
+              sug.products.length === 0 &&
+              sug.merchants.length === 0 && (
+                <li className="px-3 py-2.5">
+                  <AlertSignup query={q.trim()} />
+                </li>
+              )}
             {sug && sug.merchants.length > 0 && (
               <li className="px-3 pb-1 pt-2 text-[10px] font-extrabold uppercase tracking-widest text-zinc-400">
                 Lojas
@@ -231,29 +243,6 @@ export default function SearchBar({
                 </button>
               </li>
             ))}
-            {/* Saida direta p/ a loja com link de afiliado — o produto
-                pode nao estar no catalogo, mas a busca da loja resolve. */}
-            <li className="mt-1 border-t border-zinc-100 px-3 pb-1 pt-2 dark:border-zinc-800">
-              <div className="pb-1 text-[10px] font-extrabold uppercase tracking-widest text-zinc-400">
-                Buscar direto na loja
-              </div>
-              <div className="flex gap-2 pb-1.5">
-                <a
-                  href={`/ir/busca?q=${encodeURIComponent(q.trim())}&loja=amazon`}
-                  rel="sponsored noopener"
-                  className="flex-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
-                >
-                  Amazon
-                </a>
-                <a
-                  href={`/ir/busca?q=${encodeURIComponent(q.trim())}&loja=ml`}
-                  rel="sponsored noopener"
-                  className="flex-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-center text-xs font-bold text-sky-800 transition-colors hover:bg-sky-100 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-300"
-                >
-                  Mercado Livre
-                </a>
-              </div>
-            </li>
           </ul>
         )}
       </div>

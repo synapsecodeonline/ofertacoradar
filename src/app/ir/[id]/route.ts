@@ -3,18 +3,23 @@ import { createServerClient } from "@supabase/ssr";
 import { prisma } from "@/lib/db";
 import { getTrackedUrl } from "@/lib/shortener";
 import { isBot } from "@/lib/bots";
+import { siteUrl } from "@/lib/site";
 
 export async function GET(
   request: NextRequest,
   ctx: RouteContext<"/ir/[id]">,
 ) {
   const { id } = await ctx.params;
+  // id nao numerico (ex.: /ir/busca de links antigos) -> home, sem 500
+  if (!/^\d+$/.test(id)) {
+    return NextResponse.redirect(`${siteUrl()}/`, 302);
+  }
   const product = await prisma.product.findUnique({
     where: { id: Number(id), active: true },
   });
 
   if (!product) {
-    return NextResponse.redirect(new URL("/", request.url), 302);
+    return NextResponse.redirect(`${siteUrl()}/`, 302);
   }
 
   // registra o clique em background, pulando admin logado e bots.
