@@ -1,6 +1,6 @@
 // Cache em memoria (TTL) para respostas pesadas geradas no servidor.
 // O site e self-hosted (container longevo) — um Map simples evita
-// bater no Supabase a cada request de crawler/bot. Dados ficam no max
+// queries repetidas no banco a cada request de crawler/bot. Dados ficam no max
 // `ttlMs` atrasados, aceitavel para sitemap/feed/catalogo.
 const store = new Map<string, { at: number; value: string }>();
 const MAX_KEYS = 500;

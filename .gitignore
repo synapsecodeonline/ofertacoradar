@@ -34,9 +34,6 @@ yarn-error.log*
 .env*
 !.env.example
 
-# vercel
-.vercel
-
 # typescript
 *.tsbuildinfo
 next-env.d.ts
@@ -44,7 +41,6 @@ next-env.d.ts
 # local artifacts
 .idea/
 prisma/dev.db
-.vercel
 img.png
 
 # logs do cron local

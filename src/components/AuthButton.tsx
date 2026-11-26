@@ -3,35 +3,26 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-import type { User } from "@supabase/supabase-js";
 
 export default function AuthButton() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [admin, setAdmin] = useState(false);
 
   useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user);
-      setLoaded(true);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
-      setUser(session?.user ?? null);
-    });
-    return () => sub.subscription.unsubscribe();
+    fetch("/api/admin/session", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: { admin?: boolean }) => setAdmin(!!j.admin))
+      .catch(() => {});
   }, []);
 
   async function logout() {
-    await createClient().auth.signOut();
+    await fetch("/api/admin/logout", { method: "POST" });
+    setAdmin(false);
     router.refresh();
   }
 
-  if (!loaded) return <span className="h-8 w-16" />;
-
   // Visitante nao ve botao de login — so admin logado ve Painel/Sair.
-  if (!user) return null;
+  if (!admin) return null;
 
   return (
     <span className="flex items-center gap-1.5">
@@ -44,7 +35,6 @@ export default function AuthButton() {
       <button
         type="button"
         onClick={logout}
-        title={user.email ?? undefined}
         className="inline-flex h-8 items-center rounded-full bg-emerald-100 px-3 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-200 dark:bg-emerald-950 dark:text-emerald-200"
       >
         Sair

@@ -93,7 +93,7 @@ async function main() {
     console.log(`${ml.length} produtos do Mercado Livre adicionados.`);
   }
   // Cotas por fonte — o catalogo fica balanceado e estavel em ~10k
-  // produtos (disco Supabase free = 500MB). Itens alem da cota nao
+  // produtos. Itens alem da cota nao
   // entram em `products`, logo nao sao vistos como "presentes" e sao
   // desativados — a cada sync os mesmos top-N se mantem.
   // Override por fonte: SYNC_QUOTA_LOMADEE / _ML / _AWIN / _AMAZON

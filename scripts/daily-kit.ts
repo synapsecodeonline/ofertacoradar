@@ -296,7 +296,7 @@ const H = 1920;
 const CLIP_S = 4;
 const OUT_DIR = join(process.cwd(), "kit-out");
 const SENT_FILE = join(OUT_DIR, "sent.json");
-// siteUrl() cairia em localhost fora da Vercel — forca o dominio real
+// siteUrl() cairia em localhost fora de producao — forca o dominio real
 // para links dos cards/legendas e download dos PNGs.
 process.env.NEXT_PUBLIC_SITE_URL ??= "https://ofertacoradar.com.br";
 // Host sem protocolo, para legendas gravadas no video (intro/outro).
@@ -730,7 +730,7 @@ function slug(s: string) {
     .slice(0, 40);
 }
 
-// Timeout de statement do pooler Supabase e transitorio — o sync
+// Timeout de statement do banco e transitorio — o sync
 // pesado passa e a query entra. Retry com backoff evita perder o
 // kit inteiro por uma disputa momentanea de banco.
 async function withRetry<T>(

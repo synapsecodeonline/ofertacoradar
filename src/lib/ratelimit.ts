@@ -3,8 +3,7 @@
 // Redis nem de middleware edge.
 //
 // Protege os endpoints publicos (/api/pv, /api/notify, /api/search)
-// de flood que inflaria Click/Event/Subscriber e estouraria o disco
-// do Supabase free. Janela fixa: `limit` hits por `windowMs`.
+// de flood que inflaria Event/Subscriber. Janela fixa: `limit` hits por `windowMs`.
 
 const hits = new Map<string, { n: number; reset: number }>();
 const MAX_KEYS = 10_000;

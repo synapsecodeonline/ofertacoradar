@@ -21,7 +21,7 @@ import BackButton from "@/components/BackButton";
 import NotifyForm from "@/components/NotifyForm";
 import ScrollToTop from "@/components/ScrollToTop";
 import { instagramCaption } from "@/lib/instagram";
-import { createClient } from "@/lib/supabase/server";
+import { isAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -62,15 +62,8 @@ export default async function ProductPage({
   const product = await getProduct(Number(id));
   if (!product || !product.active) notFound();
 
-  // Cards para redes sociais: só para usuários logados
-  let isLoggedIn = false;
-  try {
-    const supabase = await createClient();
-    const { data } = await supabase.auth.getUser();
-    isLoggedIn = Boolean(data.user);
-  } catch {
-    isLoggedIn = false;
-  }
+  // Cards para redes sociais: só para admin logado
+  const isLoggedIn = await isAdmin();
 
   // Retornar a promise e obrigatorio: sem isso o after() resolve na
   // hora e a function congela apos a resposta, matando o sync.

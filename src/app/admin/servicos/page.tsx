@@ -11,10 +11,6 @@ export const metadata: Metadata = { title: "Serviços — Admin", robots: { inde
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://ofertacoradar.com.br";
 const CHAT_URL = process.env.NEXT_PUBLIC_CHATWOOT_BASE_URL ?? "https://chat.ofertacoradar.com.br";
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-const SUPA_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
-const GH_REPO = "synapsecodeonline/ofertacoradar";
-const DB_LIMIT_MB = Number(process.env.DB_DISK_LIMIT_MB ?? 500);
 
 
 type HttpCheck = { ok: boolean; ms: number; status?: number; error?: string };
@@ -63,51 +59,15 @@ function Card({ title, children }: { title: React.ReactNode; children: React.Rea
   );
 }
 
-interface GhRun {
-  name: string;
-  status: string;
-  conclusion: string | null;
-  created_at: string;
-  event: string;
-}
-
 export default async function ServicosPage() {
   if (!(await isAdmin())) redirect("/login");
 
   const now = new Date();
 
   // ---- checagens externas (paralelas, timeout 8s cada) ----
-  const [site, chat, supaAuth, supaRest, ghWorkflows, ghRuns] = await Promise.all([
+  const [site, chat] = await Promise.all([
     httpCheck(`${SITE_URL}/api/health`),
     httpCheck(`${CHAT_URL}/`),
-    // /auth/v1/health tambem responde 401 sem apikey valida — <500 = no ar.
-    SUPA_URL
-      ? httpCheck(`${SUPA_URL}/auth/v1/health`).then((r) => ({
-          ...r,
-          ok: r.status != null ? r.status < 500 : r.ok,
-        }))
-      : Promise.resolve(FALLBACK),
-    // /rest/v1/ responde 401 sem tabela/apikey granular — para checar
-    // "esta no ar" qualquer resposta < 500 serve; so erro de rede/5xx e down.
-    SUPA_URL && SUPA_KEY
-      ? httpCheck(`${SUPA_URL}/rest/v1/`, {
-          headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` },
-        }).then((r) => ({ ...r, ok: r.status != null ? r.status < 500 : r.ok }))
-      : Promise.resolve(FALLBACK),
-    fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows`, {
-      headers: { Accept: "application/vnd.github+json", "User-Agent": "ofertacoradar-admin" },
-      next: { revalidate: 300 },
-      signal: AbortSignal.timeout(8000),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null),
-    fetch(`https://api.github.com/repos/${GH_REPO}/actions/runs?per_page=6`, {
-      headers: { Accept: "application/vnd.github+json", "User-Agent": "ofertacoradar-admin" },
-      next: { revalidate: 300 },
-      signal: AbortSignal.timeout(8000),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null),
   ]);
 
   // ---- banco ----
@@ -115,7 +75,6 @@ export default async function ServicosPage() {
     `SELECT pg_database_size(current_database()) AS size`,
   )) as { size: bigint }[];
   const dbMB = Number(dbBytes) / 1048576;
-  const dbPct = (dbMB / DB_LIMIT_MB) * 100;
 
   const tables = (await prisma.$queryRawUnsafe(
     `SELECT relname AS tabela, pg_total_relation_size(relid) AS bytes
@@ -192,9 +151,6 @@ export default async function ServicosPage() {
     return { key, name: SYNC_SOURCES[key], status, lastBeat: beatAt, err: errRecent ? err!.phase : null };
   });
 
-  const workflows = (ghWorkflows?.workflows ?? []) as { name: string; state: string; path: string }[];
-  const runs = (ghRuns?.workflow_runs ?? []) as GhRun[];
-
   // ---- scrapers locais (rodam no PC do usuario: IP residencial + sessao) ----
   type ScrapeVal = {
     at?: string;
@@ -257,13 +213,6 @@ export default async function ServicosPage() {
   const services = [
     { name: "Site (ofertacoradar.com.br)", check: site, note: `${site.ms}ms` },
     { name: "Chatwoot (chat.)", check: chat, note: `${chat.ms}ms` },
-    { name: "Supabase Auth API", check: supaAuth, note: supaAuth.status ? `HTTP ${supaAuth.status}` : "" },
-    { name: "Supabase REST API", check: supaRest, note: supaRest.status ? `HTTP ${supaRest.status}` : "" },
-    {
-      name: "GitHub Actions",
-      check: { ok: ghWorkflows !== null, ms: 0 },
-      note: workflows.filter((w) => w.state === "active").length + "/" + workflows.length + " workflows ativos",
-    },
   ];
 
   return (
@@ -308,68 +257,16 @@ export default async function ServicosPage() {
             ))}
           </div>
           <p className="mt-3 text-xs text-zinc-400">
-            cron-job.org não tem API pública — a prova de que os 4 jobs disparam é o heartbeat dos syncs abaixo
-            (sync a cada 1min) e os runs do GitHub Actions. Healthchecks.io: kit diário pinga sozinho.
+            A prova de que os jobs disparam é o heartbeat dos syncs abaixo
+            (sync a cada 1min). Healthchecks.io: kit diário pinga sozinho.
           </p>
-        </Card>
-      </div>
-
-      {/* GitHub Actions */}
-      <div className="mb-8">
-        <Card title="GitHub Actions — workflows e últimos runs">
-          <div className="mb-4 flex flex-wrap gap-2">
-            {workflows.map((w) => (
-              <span
-                key={w.path}
-                className={`rounded-full px-3 py-1 text-xs font-bold ${
-                  w.state === "active"
-                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                    : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800"
-                }`}
-              >
-                {w.name} · {w.state}
-              </span>
-            ))}
-            {workflows.length === 0 && <p className="text-sm text-zinc-400">API do GitHub indisponível.</p>}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            {runs.map((r, i) => (
-              <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-100 px-3 py-2 text-sm dark:border-zinc-800">
-                <span className="font-semibold">{r.name}</span>
-                <span className="flex items-center gap-3 text-xs text-zinc-500">
-                  <span>{r.event}</span>
-                  <span>{timeAgo(new Date(r.created_at), now)}</span>
-                  <span
-                    className={`rounded px-1.5 py-0.5 font-extrabold uppercase ${
-                      r.conclusion === "success"
-                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                        : r.status !== "completed"
-                          ? "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                          : "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
-                    }`}
-                  >
-                    {r.status === "completed" ? r.conclusion : r.status}
-                  </span>
-                </span>
-              </div>
-            ))}
-            {runs.length === 0 && <p className="text-sm text-zinc-400">Nenhum run recente.</p>}
-          </div>
         </Card>
       </div>
 
       {/* Banco de dados */}
       <div className="mb-8 grid gap-6 lg:grid-cols-2">
-        <Card title={`Banco de dados — ${dbPct.toFixed(1)}% de ${DB_LIMIT_MB} MB`}>
-          <div
-            className={`mb-4 rounded-xl px-4 py-3 text-center text-2xl font-black ${
-              dbPct > 80
-                ? "bg-red-50 text-red-600 dark:bg-red-950/40"
-                : dbPct > 60
-                  ? "bg-amber-50 text-amber-600 dark:bg-amber-950/40"
-                  : "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40"
-            }`}
-          >
+        <Card title="Banco de dados">
+          <div className="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-center text-2xl font-black text-emerald-600 dark:bg-emerald-950/40">
             {dbMB.toFixed(1)} MB
           </div>
           <div className="flex flex-col gap-1.5">

@@ -3,9 +3,7 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/admin";
-import { createClient } from "@/lib/supabase/server";
 import { timeAgo } from "@/lib/timeago";
-import { PV_EXTERNAL_ID } from "@/app/api/pv/route";
 import { getRevenueReport, type SourceRevenue } from "@/lib/reports";
 import AdminSyncButton from "@/components/AdminSyncButton";
 import AdminAutoRefresh from "@/components/AdminAutoRefresh";
@@ -15,6 +13,10 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Admin", robots: { index: false } };
 
 const DAY_MS = 86_400_000;
+// Produto sentinela legado de pageviews (tabela Click nao recebe mais
+// pageviews — hoje vai tudo pra Event). Mantido so para as queries
+// antigas que excluem esse id.
+const PV_EXTERNAL_ID = "internal:pageview";
 
 
 // Cliques de afiliado = todos menos os pageviews (produto sentinela)
@@ -150,8 +152,6 @@ function RevenueRow({ r }: { r: SourceRevenue }) {
 
 export default async function AdminPage() {
   if (!(await isAdmin())) redirect("/login");
-  const { data: authData } = await (await createClient()).auth.getUser();
-  const userEmail = authData.user?.email ?? "";
 
   const now = new Date();
   const d1 = new Date(now.getTime() - DAY_MS);
@@ -371,7 +371,7 @@ export default async function AdminPage() {
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-emerald-600">Painel</p>
           <h1 className="text-3xl font-extrabold tracking-tight">Admin</h1>
-          <p className="mt-1 text-sm text-zinc-500">Logado como {userEmail}</p>
+          <p className="mt-1 text-sm text-zinc-500">Acesso restrito</p>
         </div>
         <div className="flex items-center gap-2">
           <a

@@ -1,5 +1,5 @@
 // Retencao de dados — evita que as tabelas de analytics/historico
-// estourem o disco do Supabase free tier (500MB).
+// nao crescam sem limite (disco + performance).
 //
 // Politica:
 //   PriceHistory > 180d  → apaga, EXCETO linhas com o menor preco

@@ -12,7 +12,7 @@ import { decodeEntities } from "../src/lib/format";
 
 const SKIP = new Set(["outros", "ofertas"]);
 
-// Pooler do Supabase da statement_timeout transitorio quando o sync
+// O banco local da statement_timeout transitorio quando o sync
 // compete — mesmo padrao do withRetry do daily-kit/amz-scrape.
 async function withRetry<T>(
   fn: () => Promise<T>,

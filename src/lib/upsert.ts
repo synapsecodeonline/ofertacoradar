@@ -161,8 +161,7 @@ export async function upsertByExternalId(
   // Historico de preco por produto (tabela PriceHistory apos migracao;
   // fallback: SyncState KV ate la). Leitura na pagina de produto.
   // So grava quando o preco MUDA vs o ultimo registro — antes cada sync
-  // inseria 1 linha/produto/dia (~20k/dia) e estourou o disco do
-  // Supabase free tier (500MB).
+  // inseria 1 linha/produto/dia (~20k/dia) e crescia o banco sem necessidade.
   if (p.price != null && p.externalId) {
     await prisma
       .$executeRaw`

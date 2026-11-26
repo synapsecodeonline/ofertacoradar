@@ -14,7 +14,7 @@ export default function LoginPage() {
           Ofertaço <span className="text-emerald-600">Radar</span>
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Entre para acessar recursos de criador (cards para redes sociais).
+          Acesso restrito ao administrador.
         </p>
         <div className="mt-6 flex justify-center">
           <LoginForm />

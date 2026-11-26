@@ -1,6 +1,6 @@
 // Scrape de catalogo Amazon Brasil a partir de paginas publicas
 // (best-sellers, deals, categorias). Roda LOCALMENTE — a Amazon
-// bloqueia IP de datacenter (Vercel), entao NAO funciona la.
+// bloqueia IP de datacenter (GitHub Actions), entao NAO funciona la.
 //
 // Uso:  npx tsx --env-file=.env scripts/amz-scrape.ts [opcoes]
 //   --pages N     limite de paginas (default: todas da lista)
@@ -280,7 +280,7 @@ async function fetchViaBrowser(url: string): Promise<string | null> {
   }
 }
 
-// statement_timeout do pooler Supabase e transitorio quando o sync
+// statement_timeout do Postgres e transitorio quando o sync
 // compete — mesmo padrao do withRetry do daily-kit.
 async function withRetry<T>(
   fn: () => Promise<T>,

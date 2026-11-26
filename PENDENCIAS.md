@@ -77,8 +77,10 @@
 
 ## ✅ Recentemente concluído (referência)
 
-- **100% fora do Supabase** — Postgres local `pg-site` + auth por allowlist
-  (`ADMIN_EMAILS`) + site self-hosted em Docker + Cloudflare Tunnel.
+- **100% fora do Supabase/Vercel** — Postgres local `pg-site` + auth por senha
+  única (`ADMIN_PASSWORD` → cookie HMAC) + site self-hosted em Docker +
+  Cloudflare Tunnel. Workflows do GitHub Actions removidos (jobs rodam no cron
+  local).
 - **Sync de preços desacoplado** — ciclo `main` (catálogo/preços) e ciclo
   `links` (validação HTTP) independentes na `SyncState`; preços atualizam
   ~1x por ciclo completo em vez de ~1x/dia.

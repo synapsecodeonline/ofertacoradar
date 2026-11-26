@@ -2,38 +2,15 @@ import { prisma } from "@/lib/db";
 import { hasAdminSession } from "@/lib/adminSession";
 import { isBot } from "@/lib/bots";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
-import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export const PV_EXTERNAL_ID = "internal:pageview";
-
-// Produto sentinela que ancora os pageviews na tabela Click
-// (nao da pra criar tabela nova: role do banco nao tem DDL).
-async function pvProductId(): Promise<number> {
-  const found = await prisma.product.findUnique({
-    where: { externalId: PV_EXTERNAL_ID },
-    select: { id: true },
-  });
-  if (found) return found.id;
-  const created = await prisma.product.create({
-    data: {
-      externalId: PV_EXTERNAL_ID,
-      title: "Pageview interno",
-      url: "/",
-      active: true,
-    },
-    select: { id: true },
-  });
-  return created.id;
-}
-
 // POST /api/pv { path: "/?aba=ml" }
-// Registra um pageview como Click no produto sentinela.
+// Registra um pageview na tabela Event.
 export async function POST(req: Request) {
   try {
-    // flood de pageviews falsos inflaria Click e comeria disco do
-    // Supabase — 60/min por IP e generoso para uso real
+    // flood de pageviews falsos inflaria as estatisticas —
+    // 60/min por IP e generoso para uso real
     if (!rateLimit(`pv:${clientIp(req)}`, 60)) {
       return Response.json({ ok: true });
     }
@@ -61,19 +38,11 @@ export async function POST(req: Request) {
       return Response.json({ ok: true });
     }
 
-    // nao contabiliza pageview do proprio admin logado.
-    // 1) atalho: cookie de sessao presente -> pula sem chamar a API
-    // 2) sem cookie detectavel, valida a sessao de verdade via Supabase
-    //    (o nome/chunk do cookie pode variar — getUser e autoritativo)
+    // nao contabiliza pageview do proprio admin logado
+    // (cookie admin_session — verificacao de assinatura nao e necessaria
+    // aqui: um cookie forjado so pularia a propria contagem)
     if (hasAdminSession(req.headers.get("cookie"))) {
       return Response.json({ ok: true });
-    }
-    try {
-      const supabase = await createClient();
-      const { data } = await supabase.auth.getUser();
-      if (data.user) return Response.json({ ok: true });
-    } catch {
-      // falha na auth nao deve impedir a contagem do pageview
     }
 
     const utm = body?.utm && typeof body.utm === "object" ? body.utm : {};
@@ -100,29 +69,9 @@ export async function POST(req: Request) {
           utmCampaign: pick("utm_campaign") ?? pick("utmCampaign"),
         },
       });
-      return Response.json({ ok: true });
     } catch {
-      /* tabela ainda nao existe — cai no fallback abaixo */
+      // nunca derruba a request por causa de analytics
     }
-
-    const productId = await pvProductId();
-    const meta: string[] = [];
-    if (typeof body?.sid === "string" && body.sid)
-      meta.push(`sid=${body.sid.slice(0, 60)}`);
-    for (const [k, v] of Object.entries(utm).slice(0, 6)) {
-      if (typeof v === "string" && v)
-        meta.push(`${k.slice(0, 20)}=${v.slice(0, 80)}`);
-    }
-    await prisma.click.create({
-      data: {
-        productId,
-        referer: (path + (meta.length ? "|" + meta.join("|") : "")).slice(
-          0,
-          480,
-        ),
-        userAgent: req.headers.get("user-agent")?.slice(0, 300) ?? null,
-      },
-    });
     return Response.json({ ok: true });
   } catch {
     return Response.json({ ok: false }, { status: 500 });

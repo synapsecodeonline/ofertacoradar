@@ -15,10 +15,10 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 | Framework | Next.js 16 (App Router, Turbopack, `cacheComponents` off) |
 | UI | React 19 + Tailwind CSS 4 |
 | Banco | PostgreSQL local dedicado `pg-site` (Docker, rede própria) via Prisma 6 (`prisma-client-js`, schema `ofertacoradar`) |
-| Auth | Allowlist de email (`ADMIN_EMAILS`) — somente `/admin` e `/api/admin/*` |
+| Auth | Senha única (`ADMIN_PASSWORD` → cookie HMAC) — somente `/admin` e `/api/admin/*` |
 | Deploy | **Docker local** (WSL2) + Cloudflare Tunnel — site + Chatwoot + Postgres + scrapers, tudo no PC |
-| Sync 24/7 | cron-job.org → `GET /api/cron/sync?key=$CRON_SECRET` a cada 1min |
-| Rotinas agendadas | **cron-job.org → GitHub Actions** (grátis): kit diário 8h BRT + recategorização dom 6h BRT — ver `.github/workflows/` |
+| Sync 24/7 | **cron local**: `scrape-dispatch.sh` (1min) + `/api/cron/sync?key=$CRON_SECRET` |
+| Rotinas agendadas | **cron local** (`crontab`): kit diário 8h, recategorização dom 6h, scrapes ML 9h/Amazon 7h, search-alerts 11h — ver `scripts/*-cron.sh` |
 | Saúde das rotinas | healthchecks.io (`KIT_HEALTHCHECK_URL`) — alerta se o kit não rodar |
 | Parser de feed | `fast-xml-parser` |
 | Vídeo do kit | `ffmpeg-static` (reel 1080×1920 com xfade, Ken Burns, gradiente, legendas ASS) |
@@ -52,8 +52,7 @@ npm run dev          # http://localhost:3000
 | **Docker local** (`deploy/site/`) | Hosting do Next.js (standalone) + `/api/cron/sync` — exposto via Cloudflare Tunnel (`ofertacoradar.com.br` → `site-web:3000`) |
 | **Postgres `pg-site`** (`deploy/` root compose) | Banco do catálogo — container próprio, rede `ofertacorador-db`, volume `pg-site-data`. Substituiu o Supabase (nov/2026) por quota de egress. Dump em `backups/` |
 | **Chatwoot** (`deploy/chatwoot/`) | Atendimento 24/7 self-hosted + bot IA (`deploy/chatwoot/bot/`) — `chat.ofertacoradar.com.br` |
-| **GitHub Actions** | Executa kit diário e recategorização (grátis) |
-| **cron-job.org** | Gatilhos: sync a cada 1min + dispatch dos workflows no horário exato |
+| **cron local** (`crontab`) | Todos os jobs: sync/scrapes, kit diário 8h, recategorização dom 6h |
 | **Resend** | Email do kit — `kit@ofertacoradar.com.br` (domínio verificado) |
 | **healthchecks.io** | Dead-man's switch do kit (alerta se não pingar) |
 | **Search Console / Merchant Center / GA4** | SEO, Google Shopping feed, analytics |
@@ -75,9 +74,9 @@ Migração para VPS está planejada (arquitetura pronta para replicar).
 | `/cupons` | route handler | Redirect 302 → `/?aba=cupons` (a página de cupons virou aba da home; redirect preserva links/SEO antigos). |
 | `/produto/[id]` | página | Detalhe: preço, cupom copiável, countdown, prova social, relacionados, share, JSON-LD `Product`+`BreadcrumbList`. Dispara sync em `after()`. |
 | `/ir/[id]` | route handler | Redirect 302 para a loja **registrando clique** (pulando admin logado e bots). `?src=` → `utm_source`. Por fonte: `ml:` → `matt_tool`/`matt_word`; `amz:` → força `?tag=`; `prod-lomadee:` sem affiliateUrl → shortener `lmdee.link`. |
-| `/admin` | página | Painel restrito à allowlist (`ADMIN_EMAILS`): KPIs, gráficos, status de sync por fonte com erros, produtos sem imagem, botão "Sincronizar agora", **formulário de cadastro manual Amazon**, export CSV. Auto-refresh (15s durante sync, 60s ocioso). |
-| `/admin/servicos` | página | Monitor de serviços internos/externos (site, chat, GH Actions, syncs, scrapers) com ações. |
-| `/login` | página | Login — valida e-mail contra a allowlist. |
+| `/admin` | página | Painel restrito ao admin logado (`/login` com `ADMIN_PASSWORD`): KPIs, gráficos, status de sync por fonte com erros, produtos sem imagem, botão "Sincronizar agora", **formulário de cadastro manual Amazon**, export CSV. Auto-refresh (15s durante sync, 60s ocioso). |
+| `/admin/servicos` | página | Monitor de serviços internos/externos (site, chat, syncs, scrapers) com ações. |
+| `/login` | página | Login admin — senha única (`ADMIN_PASSWORD`). |
 | `/api/pv` | route handler | Pageviews do `PageViewTracker` → `Click` no produto sentinela `internal:pageview`. Ignora bots (`isBot`) e admin logado. Rate limit in-memory. |
 | `/api/img` | route handler | **Proxy de imagens** (`?u=<url>`): baixa server-side com UA de browser, cache 24h em memória, anti-SSRF. Usado pelo feed GMC — resolve URLs com espaços e CDNs que bloqueiam Googlebot. |
 | `/api/search` | route handler | Busca rápida de produtos (autocomplete). Rate limit. |
@@ -87,7 +86,7 @@ Migração para VPS está planejada (arquitetura pronta para replicar).
 | `/api/admin/export` | route handler | GET (login): CSV dos cliques dos últimos 30 dias. |
 | `/api/card/[id]` | route handler | PNG de divulgação (login): `?size=feed` (1080×1080) ou `?size=story` (1080×1920). |
 | `/api/og` | route handler | OG image padrão 1200×630 com a marca — usada como `og:image`/Twitter image global. |
-| `/api/cron/sync` | route handler | `?key=$CRON_SECRET` — ping do cron-job.org; dispara `maybeSync*` em `after()`. |
+| `/api/cron/sync` | route handler | `?key=$CRON_SECRET` — ping do cron local; dispara `maybeSync*` em `after()`. |
 | `/api/ml-auth/start\|callback` | route handlers | OAuth do Mercado Livre (bootstrap manual). |
 | `/api/health` | route handler | Health check `{ok:true}`. |
 | `/api/instagram/kit` | route handler | Kit de conteúdo Instagram (login): top produtos + `cardUrl` + caption. |
@@ -133,15 +132,12 @@ Prefixo em `Product.externalId` define a fonte (`src/lib/sources.ts`):
 
 ## Kit diário do Instagram (`scripts/daily-kit.ts`)
 
-Automação completa de divulgação: todo dia **08:00** o cron-job.org
-chama a API do GitHub (`workflow_dispatch`) e o workflow
-`.github/workflows/kit.yml` roda `npm run kit:daily` no GitHub
-Actions, enviando um email com tudo pronto para postar.
+Automação completa de divulgação: todo dia **08:00** o cron local
+(`scripts/kit-cron.sh`, flock) roda `npm run kit:daily`, enviando um
+email com tudo pronto para postar — direto no `pg-site` local.
 
-> ⚠️ O `schedule:` do próprio GitHub **não é confiável em conta
-> free** (execuções atrasam ou são puladas). O gatilho oficial é o
-> cron-job.org — o schedule do workflow fica só como backup.
-> Healthcheck em healthchecks.io alerta se o run não acontecer.
+> Healthcheck em healthchecks.io (`KIT_HEALTHCHECK_URL`) alerta se o
+> run não acontecer.
 
 ### Cronograma semanal de temas
 
@@ -233,7 +229,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 ### Estatísticas e privacidade do `/admin`
 
 - `Click` guarda pageviews (sentinela `internal:pageview`) e cliques de afiliado.
-- **Não conta**: admin logado (cookie + allowlist validada em `/api/pv` e `/ir`), bots/crawlers (`isBot` em `src/lib/bots.ts` — headless, Googlebot, SEO bots, previews de WhatsApp/Telegram etc.).
+- **Não conta**: admin logado (cookie `admin_session` validado em `/api/pv` e `/ir`), bots/crawlers (`isBot` em `src/lib/bots.ts` — headless, Googlebot, SEO bots, previews de WhatsApp/Telegram etc.).
 - Comissões/receita vêm das **APIs das próprias redes** (`src/lib/reports.ts`) — não são dados locais.
 
 ### Imagens e qualidade do catálogo
@@ -276,7 +272,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 | `LOMADEE_API_URL` | não | default `https://api.lomadee.com.br` |
 | `LOMADEE_PRODUCTS` | não | `=1` importa catálogo `/affiliate/products` no sync **manual** |
 | `FEED_URL` | alternativa* | Feed XML/JSON genérico (somente sync manual) |
-| `CRON_SECRET` | recomendado | protege `/api/cron/sync` (cron-job.org) |
+| `CRON_SECRET` | recomendado | protege `/api/cron/sync` (cron local) |
 | `ML_CLIENT_ID` / `ML_CLIENT_SECRET` | não | app Mercado Livre — habilita sync ML |
 | `ML_AUTH_SECRET` | não | protege `/api/ml-auth/start` e o `state` do OAuth |
 | `ML_AFFILIATE_TOOL` / `ML_AFFILIATE_WORD` | não | `matt_tool`/`matt_word` do afiliado ML — comissão em `ml:*` |
@@ -288,11 +284,10 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 | `AWIN_FEEDS` | não | feeds de produtos Awin — JSON array (`[{"url","advertiser","awinmid"}]`) ou URLs separadas por `;`. Habilita sync `aw:` |
 | `AWIN_AFFID` | não | publisher ID da Awin — monta deep link `cread.php` quando o feed não traz link rastreado |
 | `NEXT_PUBLIC_SITE_URL` | recomendado | URL canônica — sitemap/canonical/OG/JSON-LD |
-| `ADMIN_EMAILS` | recomendado | allowlist de e-mails admin (csv) — fallback `KIT_EMAIL`; fail-closed sem as duas |
+| `ADMIN_PASSWORD` | recomendado | senha única do `/login` admin (cookie `admin_session` HMAC, 30 dias) |
 | `NEXT_PUBLIC_GA_ID` | não | Google Analytics 4 |
 | `NEXT_PUBLIC_META_PIXEL_ID` | não | Meta Pixel (vazio hoje) |
 | `NEXT_PUBLIC_CHATWOOT_BASE_URL` / `NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN` | não | widget de chat (default `chat.ofertacoradar.com.br`) |
-| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | legado | não usado — auth é allowlist; mantido no `.env.example` por compatibilidade |
 | `NEXT_PUBLIC_INSTAGRAM_URL` | não | link do Instagram |
 | `RESEND_API_KEY` | kit | chave Resend — envio do kit diário por email |
 | `KIT_EMAIL` | kit | destinatário(s) do kit (vírgula separa vários) |
@@ -309,7 +304,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 
 ### Arquitetura
 
-- **Gatilhos**: `after()` no cron (`/api/cron/sync`, a cada 1min via cron-job.org), home (`/`), `/produto/[id]` e botão do `/admin` (`/api/admin/sync` → `startAllSyncs`). **Retornar a promise é obrigatório** — sem isso o `after()` resolve na hora e a function congela, matando o sync.
+- **Gatilhos**: `after()` no cron (`/api/cron/sync`, ping local), home (`/`), `/produto/[id]` e botão do `/admin` (`/api/admin/sync` → `startAllSyncs`). **Retornar a promise é obrigatório** — sem isso o `after()` resolve na hora e a function congela, matando o sync.
 - **Travas/heartbeat** (`src/lib/sync-lock.ts`, compartilhado): `busyAt` na `SyncState` + heartbeat a cada 30s + linhas `:beat`/`:err`. Lock expira em 3min se o worker morrer.
 - **Budget** ~45s por invocação; ciclos completam em múltiplas invocações via `phase`/`page` persistidos.
 - **Dois pools Prisma**: `prisma` (páginas, `connection_limit=5`) e `syncPrisma` (`src/lib/db.ts`, `connection_limit=2`) para o sync não competir com queries do site.
@@ -404,7 +399,7 @@ src/
     categoria/[slug]/           # paginas de categoria indexaveis
     ofertas/                    # link-in-bio estilo Linktree
     feed/google.xml/            # feed Google Shopping (RSS + g:)
-    login/                       # login (allowlist)
+    login/                       # login admin (senha unica)
     politica-de-privacidade/     # LGPD + disclosures de ads (Google)
     politica-de-devolucao/       # política de devolução/troca
     api/
@@ -442,11 +437,7 @@ src/
 scripts/
   sync.ts / checklinks.ts / recheck.ts / recategorize.ts / dedup.ts / ml-auth.ts
   daily-kit.ts                  # kit diario: reel ffmpeg + cards + email Resend
-  kit-cron.sh / amz-cron.sh     # wrappers de cron local (so o amz usa hoje)
-  migration-*.sql               # DDL/índices aplicados manualmente no pg-site
-.github/workflows/
-  kit.yml                       # kit diario 8h BRT (Actions, gratis)
-  recategorize.yml              # reclassificacao dom 6h BRT
+  *-cron.sh                     # wrappers de cron local (todos os jobs agendados)
 music/                          # faixas do reel (rotacao diaria, versionadas)
 assets/logo.jpeg                # marca usada no intro/outro do reel
 kit-out/                        # saida local do kit (gitignored): reel, PNGs,

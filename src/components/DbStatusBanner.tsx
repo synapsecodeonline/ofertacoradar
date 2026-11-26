@@ -1,23 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
 
-// Aviso de banco fora do ar — so aparece para usuario LOGADO.
+// Aviso de banco fora do ar — so aparece para admin logado.
 // Verifica a cada 60s via /api/health.
 export default function DbStatusBanner() {
   const [down, setDown] = useState(false);
 
   useEffect(() => {
-    const supabase = createClient();
     let mounted = true;
+    let isAdmin = false;
 
     const check = async () => {
       try {
-        const { data } = await supabase.auth.getUser();
-        if (!data.user) {
-          if (mounted) setDown(false);
-          return;
+        if (!isAdmin) {
+          const s = await fetch("/api/admin/session", { cache: "no-store" });
+          const j = (await s.json().catch(() => ({}))) as { admin?: boolean };
+          isAdmin = !!j.admin;
+          if (!isAdmin) {
+            if (mounted) setDown(false);
+            return;
+          }
         }
         const res = await fetch("/api/health", { cache: "no-store" });
         const json = (await res.json().catch(() => ({ ok: false }))) as {

@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/admin";
 import { csvField } from "@/lib/csv";
-import { PV_EXTERNAL_ID } from "@/app/api/pv/route";
+
+const PV_EXTERNAL_ID = "internal:pageview";
 
 export const dynamic = "force-dynamic";
 

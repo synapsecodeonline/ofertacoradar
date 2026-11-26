@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { createServerClient } from "@supabase/ssr";
 import { prisma } from "@/lib/db";
 import { getTrackedUrl } from "@/lib/shortener";
 import { isBot } from "@/lib/bots";
 import { siteUrl } from "@/lib/site";
+import { hasAdminSession } from "@/lib/adminSession";
 
 // Slug bonito p/ URL de produto ML (/{slug}/p/MLB{id}) — o ML
 // resolve pelo /p/ID, o slug e cosmetico. Minusculo, sem acento,
@@ -37,30 +37,14 @@ export async function GET(
   }
 
   // registra o clique em background, pulando admin logado e bots.
-  // Sessao validada via Supabase (autoritativo) — nao atrasa o redirect.
+  // Nao atrasa o redirect.
   after(async () => {
     const userAgent = request.headers.get("user-agent");
     if (isBot(userAgent)) return;
     // dispositivo opt-out (/api/stats-off) — nao conta clique nem evento
     if (request.cookies.get("stats_off")?.value === "1") return;
-    try {
-      // client montado com os cookies da request — funciona dentro de
-      // after(), onde next/headers nao tem escopo
-      const supabase = createServerClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-        {
-          cookies: {
-            getAll: () => request.cookies.getAll(),
-            setAll: () => {},
-          },
-        },
-      );
-      const { data } = await supabase.auth.getUser();
-      if (data.user) return;
-    } catch {
-      // falha na auth nao impede o registro do clique
-    }
+    // admin logado (cookie admin_session) — nao conta proprio clique
+    if (hasAdminSession(request.headers.get("cookie"))) return;
     // Atribuicao embutida no campo referer (sem coluna nova):
     // "referer_http|sid=..|src=..|utm_source=.." — permite saber de onde
     // veio o clique (pagina, campanha, sessao) sem mudar o schema.

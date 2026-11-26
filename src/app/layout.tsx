@@ -93,7 +93,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           }}
         />
         {/* Pixels de remarketing — so carrega se o ID estiver configurado.
-            NEXT_PUBLIC_META_PIXEL_ID / NEXT_PUBLIC_GA_ID na Vercel. */}
+            NEXT_PUBLIC_META_PIXEL_ID / NEXT_PUBLIC_GA_ID no .env. */}
         {process.env.NEXT_PUBLIC_META_PIXEL_ID && (
           <script
             dangerouslySetInnerHTML={{
