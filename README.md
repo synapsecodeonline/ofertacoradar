@@ -50,7 +50,7 @@ npm run dev          # http://localhost:3000
 | Serviço | Papel |
 |---|---|
 | **Docker local** (`deploy/site/`) | Hosting do Next.js (standalone) + `/api/cron/sync` — exposto via Cloudflare Tunnel (`ofertacoradar.com.br` → `site-web:3000`) |
-| **Postgres `pg-site`** (`deploy/` root compose) | Banco do catálogo — container próprio, rede `ofertacorador-db`, volume `pg-site-data`. Substituiu o Supabase (nov/2026) por quota de egress. Dump em `backups/` |
+| **Postgres `pg-site`** (`deploy/pg/docker-compose.yml`) | Banco do catálogo — container `pg-site-postgres`, rede `ofertacorador-db`, volume `pg-site-data`. Substituiu o Supabase (nov/2026) por quota de egress. Dump em `backups/` |
 | **Chatwoot** (`deploy/chatwoot/`) | Atendimento 24/7 self-hosted + bot IA (`deploy/chatwoot/bot/`) — `chat.ofertacoradar.com.br` |
 | **cron local** (`crontab`) | Todos os jobs: sync/scrapes, kit diário 8h, recategorização dom 6h |
 | **Resend** | Email do kit — `kit@ofertacoradar.com.br` (domínio verificado) |

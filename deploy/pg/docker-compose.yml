@@ -1,0 +1,43 @@
+# Postgres do site — Ofertaço Radar
+# Antes era um `docker run` solto (container pg-site); migrado pra
+# compose mantendo o MESMO volume pg-site-data (zero perda de dados).
+# O container aparece como projeto "pg-site" / servico "postgres".
+#
+# Uso: docker compose -f deploy/pg/docker-compose.yml up -d
+name: pg-site
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: pg-site-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ofertacorador}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-Of3rt4Radar!Local}
+      POSTGRES_DB: ${POSTGRES_DB:-ofertacorador}
+    ports:
+      # scripts/scrapers no host acessam via 127.0.0.1:5432
+      - "5432:5432"
+    volumes:
+      - pg-site-data:/var/lib/postgresql/data
+    networks:
+      db:
+        # alias mantem o hostname pg-site que o site-web usa no
+        # DATABASE_URL (postgresql://...@pg-site:5432/...)
+        aliases:
+          - pg-site
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ofertacorador} -d ${POSTGRES_DB:-ofertacorador}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pg-site-data:
+    # reusa o volume existente do container antigo (mesmo nome)
+    name: pg-site-data
+    external: true
+
+networks:
+  db:
+    external: true
+    name: ofertacorador-db
