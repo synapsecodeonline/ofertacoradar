@@ -285,6 +285,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 | `AWIN_AFFID` | não | publisher ID da Awin — monta deep link `cread.php` quando o feed não traz link rastreado |
 | `NEXT_PUBLIC_SITE_URL` | recomendado | URL canônica — sitemap/canonical/OG/JSON-LD |
 | `ADMIN_PASSWORD` | recomendado | senha única do `/login` admin (cookie `admin_session` HMAC, 30 dias) |
+| `STATS_EXCLUDE_IPS` | não | csv de IPs fora das estatísticas (ex: IP público de casa) |
 | `NEXT_PUBLIC_GA_ID` | não | Google Analytics 4 |
 | `NEXT_PUBLIC_META_PIXEL_ID` | não | Meta Pixel (vazio hoje) |
 | `NEXT_PUBLIC_CHATWOOT_BASE_URL` / `NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN` | não | widget de chat (default `chat.ofertacoradar.com.br`) |
