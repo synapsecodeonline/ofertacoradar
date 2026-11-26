@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
 // (?product=<id> fixa um produto; ?title=custom texto opcional)
 
 const W = 1080;
-const H = 1350;
 
 let fontPromise: Promise<
   { name: string; data: ArrayBuffer; weight: 400 | 700 | 800 | 900; style: "normal" }[]
@@ -92,6 +91,8 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const fixedId = url.searchParams.get("product");
   const headline = url.searchParams.get("title");
+  const isStory = url.searchParams.get("size") === "story";
+  const H = isStory ? 1920 : 1350;
 
   const product = fixedId
     ? await prisma.product.findUnique({
@@ -154,11 +155,11 @@ export async function GET(req: Request) {
         <div
           style={{
             display: "flex",
-            marginTop: 72,
+            marginTop: isStory ? 120 : 72,
             alignSelf: "center",
             background: "#FFD60A",
             color: "#000000",
-            fontSize: 44,
+            fontSize: isStory ? 54 : 44,
             fontWeight: 900,
             letterSpacing: 6,
             padding: "18px 48px",
@@ -175,14 +176,14 @@ export async function GET(req: Request) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            marginTop: 56,
-            padding: "0 80px",
+            marginTop: isStory ? 100 : 56,
+            padding: isStory ? "0 90px" : "0 80px",
             textAlign: "center",
           }}
         >
           <div
             style={{
-              fontSize: headline ? 64 : 58,
+              fontSize: isStory ? (headline ? 80 : 74) : (headline ? 64 : 58),
               fontWeight: 900,
               color: "#ffffff",
               lineHeight: 1.15,
@@ -193,8 +194,8 @@ export async function GET(req: Request) {
           </div>
           <div
             style={{
-              marginTop: 28,
-              fontSize: 30,
+              marginTop: isStory ? 40 : 28,
+              fontSize: isStory ? 38 : 30,
               fontWeight: 700,
               color: "#FFD60A",
             }}
@@ -208,9 +209,9 @@ export async function GET(req: Request) {
           <div
             style={{
               display: "flex",
-              marginTop: 56,
-              marginLeft: 80,
-              marginRight: 80,
+              marginTop: isStory ? 90 : 56,
+              marginLeft: isStory ? 90 : 80,
+              marginRight: isStory ? 90 : 80,
               background: "#ffffff",
               borderRadius: 28,
               padding: 36,
@@ -315,16 +316,16 @@ export async function GET(req: Request) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            paddingBottom: 72,
+            paddingBottom: isStory ? 110 : 72,
           }}
         >
-          <div style={{ fontSize: 40, fontWeight: 900, color: "#ffffff" }}>
+          <div style={{ fontSize: isStory ? 52 : 40, fontWeight: 900, color: "#ffffff" }}>
             {SITE_NAME}
           </div>
           <div
             style={{
               marginTop: 16,
-              fontSize: 30,
+              fontSize: isStory ? 38 : 30,
               fontWeight: 800,
               color: "#FFD60A",
               background: "rgba(255,214,10,0.12)",
@@ -337,13 +338,28 @@ export async function GET(req: Request) {
           <div
             style={{
               marginTop: 22,
-              fontSize: 24,
+              fontSize: isStory ? 30 : 24,
               fontWeight: 600,
               color: "#a1a1aa",
             }}
           >
             ofertas verificadas todo dia — a Black Friday nunca acaba por aqui
           </div>
+          {isStory && (
+            <div
+              style={{
+                marginTop: 26,
+                fontSize: 30,
+                fontWeight: 800,
+                color: "#ffffff",
+                background: "#FFD60A",
+                padding: "16px 44px",
+                borderRadius: 14,
+              }}
+            >
+              arrasta pra cima e garante a sua
+            </div>
+          )}
         </div>
       </div>
     ),
