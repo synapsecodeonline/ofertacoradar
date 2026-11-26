@@ -15,6 +15,7 @@
 //   CHATWOOT_CAMPAIGN_IDS  display_ids separados por virgula
 //                       (default "2,3")
 
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { prisma } from "../src/lib/db";
 import { formatPrice } from "../src/lib/format";
 
@@ -29,12 +30,43 @@ const CAMPAIGN_IDS = (process.env.CHATWOOT_CAMPAIGN_IDS ?? "2,3")
 const SITE =
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://ofertacoradar.com.br";
 
+// Historico local dos ultimos produtos exibidos — nunca repete.
+const SEEN_FILE = "logs/.chatwoot-offer-seen";
+const SEEN_CAP = 150;
+
+function recentIds(): Set<number> {
+  try {
+    if (!existsSync(SEEN_FILE)) return new Set();
+    return new Set(
+      readFileSync(SEEN_FILE, "utf8")
+        .split("\n")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function markSeen(id: number) {
+  try {
+    const ids = [...recentIds(), id].slice(-SEEN_CAP);
+    writeFileSync(SEEN_FILE, ids.join("\n") + "\n");
+  } catch {
+    // sem historico a oferta so pode repetir — aceitavel
+  }
+}
+
 async function pickProduct() {
+  const seen = recentIds();
+  // pool maior (top 1500 por desconto) p/ variedade de lojas/produtos;
+  // exclui os ultimos ~150 ja exibidos
   const pool = await prisma.product.findMany({
     where: {
       active: true,
       imageUrl: { not: null },
       price: { gt: 0 },
+      discountPct: { not: null },
     },
     select: {
       id: true,
@@ -46,10 +78,12 @@ async function pickProduct() {
       currency: true,
     },
     orderBy: { discountPct: { sort: "desc", nulls: "last" } },
-    take: 400,
+    take: 1500,
   });
-  if (!pool.length) return null;
-  return pool[Math.floor(Math.random() * pool.length)];
+  const fresh = pool.filter((p) => !seen.has(p.id));
+  const candidates = fresh.length ? fresh : pool;
+  if (!candidates.length) return null;
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 function buildMessage(p: NonNullable<Awaited<ReturnType<typeof pickProduct>>>) {
@@ -93,6 +127,7 @@ async function main() {
     await updateCampaign(id, message);
     console.log(`campaign ${id} atualizada`);
   }
+  markSeen(product.id);
   console.log(`produto #${product.id}: ${product.title.slice(0, 60)}`);
   console.log("--- mensagem ---\n" + message);
 }
