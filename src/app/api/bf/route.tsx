@@ -1,0 +1,356 @@
+import { ImageResponse } from "next/og";
+import sharp from "sharp";
+import { prisma } from "@/lib/db";
+import { formatPrice } from "@/lib/format";
+import { siteUrl, SITE_NAME } from "@/lib/site";
+
+export const dynamic = "force-dynamic";
+
+// Imagem de feed Black Friday (1080x1350, 4:5) — peca de marketing/
+// patrocinio. Puxa o produto com MAIOR desconto real do banco na
+// hora do request: a peca nunca sai defasada e cada regeneracao
+// mostra uma oferta diferente. Uso: ofertacoradar.com.br/api/bf
+// (?product=<id> fixa um produto; ?title=custom texto opcional)
+
+const W = 1080;
+const H = 1350;
+
+let fontPromise: Promise<
+  { name: string; data: ArrayBuffer; weight: 400 | 700 | 800 | 900; style: "normal" }[]
+> | null = null;
+
+function getFont() {
+  fontPromise ??= (async () => {
+    const css = await fetch(
+      "https://fonts.googleapis.com/css2?family=Inter:wght@700;800;900&display=swap",
+      { headers: { "User-Agent": "Mozilla/5.0" } },
+    ).then((r) => r.text());
+    const urls = [...css.matchAll(/src: url\((https:[^)]+\.ttf)\)/g)].map(
+      (m) => m[1],
+    );
+    const data = await Promise.all(urls.map((u) => fetch(u).then((r) => r.arrayBuffer())));
+    // Inter variable font: um arquivo cobre todos os pesos; declaramos 800
+    return [{ name: "Inter", data: data[0], weight: 800, style: "normal" as const }];
+  })();
+  return fontPromise;
+}
+
+const imgCache = new Map<string, { uri: string; exp: number }>();
+
+async function imageToDataUri(url: string): Promise<string | null> {
+  const hit = imgCache.get(url);
+  if (hit && hit.exp > Date.now()) return hit.uri;
+  try {
+    const r = await fetch(url, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(12000),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Accept: "image/avif,image/webp,image/*,*/*;q=0.8",
+      },
+    });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > 15_000_000) return null;
+    const ct = (r.headers.get("content-type") ?? "").split(";")[0].trim();
+    if (ct === "image/png" || ct === "image/jpeg" || ct === "image/jpg") {
+      const uri = `data:${ct === "image/jpg" ? "image/jpeg" : ct};base64,${buf.toString("base64")}`;
+      imgCache.set(url, { uri, exp: Date.now() + 6 * 3600_000 });
+      return uri;
+    }
+    const png = await sharp(buf, { failOn: "none" })
+      .rotate()
+      .resize(800, 800, { fit: "inside", withoutEnlargement: true })
+      .png({ compressionLevel: 6 })
+      .toBuffer();
+    const uri = `data:image/png;base64,${png.toString("base64")}`;
+    imgCache.set(url, { uri, exp: Date.now() + 6 * 3600_000 });
+    return uri;
+  } catch {
+    return null;
+  }
+}
+
+function wrapTitle(title: string, maxChars = 60): string[] {
+  const words = title.split(/\s+/);
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > maxChars) {
+      if (cur) lines.push(cur);
+      cur = w;
+    } else {
+      cur = (cur + " " + w).trim();
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 2);
+}
+
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const fixedId = url.searchParams.get("product");
+  const headline = url.searchParams.get("title");
+
+  const product = fixedId
+    ? await prisma.product.findUnique({
+        where: { id: Number(fixedId) },
+        select: {
+          id: true, title: true, imageUrl: true, price: true,
+          oldPrice: true, discountPct: true, currency: true, merchant: true,
+        },
+      })
+    : await prisma.product.findFirst({
+        where: {
+          price: { gt: 0 },
+          imageUrl: { not: null },
+          discountPct: { gte: 30 },
+        },
+        orderBy: { discountPct: "desc" },
+        select: {
+          id: true, title: true, imageUrl: true, price: true,
+          oldPrice: true, discountPct: true, currency: true, merchant: true,
+        },
+      });
+
+  const imgUri = product?.imageUrl ? await imageToDataUri(product.imageUrl) : null;
+  const fonts = await getFont().catch(() => null);
+  const host = new URL(siteUrl()).host;
+  const discount = product?.discountPct
+    ? Math.round(product.discountPct)
+    : null;
+  const titleLines = product ? wrapTitle(product.title) : [];
+
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          background: "linear-gradient(180deg, #000000 0%, #0d0d0d 60%, #111111 100%)",
+          fontFamily: "Inter",
+          position: "relative",
+          overflow: "hidden",
+        }}
+      >
+        {/* brilho amarelo no topo */}
+        <div
+          style={{
+            position: "absolute",
+            top: -320,
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: 1400,
+            height: 700,
+            borderRadius: "50%",
+            background: "radial-gradient(ellipse, rgba(255,214,10,0.28) 0%, rgba(255,214,10,0) 65%)",
+          }}
+        />
+
+        {/* selo BLACK FRIDAY */}
+        <div
+          style={{
+            display: "flex",
+            marginTop: 72,
+            alignSelf: "center",
+            background: "#FFD60A",
+            color: "#000000",
+            fontSize: 44,
+            fontWeight: 900,
+            letterSpacing: 6,
+            padding: "18px 48px",
+            borderRadius: 16,
+            boxShadow: "0 12px 40px rgba(255,214,10,0.35)",
+          }}
+        >
+          BLACK FRIDAY
+        </div>
+
+        {/* headline */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            marginTop: 56,
+            padding: "0 80px",
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: headline ? 64 : 58,
+              fontWeight: 900,
+              color: "#ffffff",
+              lineHeight: 1.15,
+              letterSpacing: -1,
+            }}
+          >
+            {headline ?? "A maior Black Friday do Brasil não é de uma loja. É de todas."}
+          </div>
+          <div
+            style={{
+              marginTop: 28,
+              fontSize: 30,
+              fontWeight: 700,
+              color: "#FFD60A",
+            }}
+          >
+            {discount ? `até ${discount}% OFF agora mesmo` : "ofertas todos os dias"}
+          </div>
+        </div>
+
+        {/* card do produto */}
+        {product && (
+          <div
+            style={{
+              display: "flex",
+              marginTop: 56,
+              marginLeft: 80,
+              marginRight: 80,
+              background: "#ffffff",
+              borderRadius: 28,
+              padding: 36,
+              alignItems: "center",
+              boxShadow: "0 24px 80px rgba(0,0,0,0.6)",
+            }}
+          >
+            {imgUri && (
+              <div
+                style={{
+                  display: "flex",
+                  width: 300,
+                  height: 300,
+                  borderRadius: 20,
+                  overflow: "hidden",
+                  background: "#f4f4f5",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imgUri}
+                  width={300}
+                  height={300}
+                  style={{ objectFit: "contain", width: 300, height: 300 }}
+                />
+              </div>
+            )}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                marginLeft: imgUri ? 36 : 0,
+                flex: 1,
+                minWidth: 0,
+              }}
+            >
+              {titleLines.map((l, i) => (
+                <div
+                  key={i}
+                  style={{
+                    fontSize: 34,
+                    fontWeight: 800,
+                    color: "#111111",
+                    lineHeight: 1.2,
+                    display: "flex",
+                  }}
+                >
+                  {l}
+                </div>
+              ))}
+              <div style={{ display: "flex", alignItems: "baseline", marginTop: 20 }}>
+                {product.oldPrice && product.oldPrice > (product.price ?? 0) && (
+                  <div
+                    style={{
+                      fontSize: 28,
+                      fontWeight: 700,
+                      color: "#9ca3af",
+                      textDecoration: "line-through",
+                      marginRight: 18,
+                    }}
+                  >
+                    {formatPrice(product.oldPrice, product.currency)}
+                  </div>
+                )}
+                <div style={{ fontSize: 52, fontWeight: 900, color: "#059669" }}>
+                  {formatPrice(product.price, product.currency)}
+                </div>
+              </div>
+              <div style={{ display: "flex", marginTop: 16, alignItems: "center" }}>
+                {discount != null && (
+                  <div
+                    style={{
+                      background: "#FFD60A",
+                      color: "#000",
+                      fontSize: 26,
+                      fontWeight: 900,
+                      padding: "8px 20px",
+                      borderRadius: 12,
+                      marginRight: 16,
+                    }}
+                  >
+                    {`-${discount}%`}
+                  </div>
+                )}
+                <div style={{ fontSize: 24, fontWeight: 700, color: "#6b7280" }}>
+                  {product.merchant}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* spacer empurra o rodape pro fundo (satori nao garante margin auto) */}
+        <div style={{ display: "flex", flexGrow: 1 }} />
+
+        {/* rodape CTA */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            paddingBottom: 72,
+          }}
+        >
+          <div style={{ fontSize: 40, fontWeight: 900, color: "#ffffff" }}>
+            {SITE_NAME}
+          </div>
+          <div
+            style={{
+              marginTop: 16,
+              fontSize: 30,
+              fontWeight: 800,
+              color: "#FFD60A",
+              background: "rgba(255,214,10,0.12)",
+              padding: "14px 40px",
+              borderRadius: 14,
+            }}
+          >
+            {host}
+          </div>
+          <div
+            style={{
+              marginTop: 22,
+              fontSize: 24,
+              fontWeight: 600,
+              color: "#a1a1aa",
+            }}
+          >
+            ofertas verificadas todo dia — a Black Friday nunca acaba por aqui
+          </div>
+        </div>
+      </div>
+    ),
+    {
+      width: W,
+      height: H,
+      fonts: fonts ?? undefined,
+    },
+  );
+}
