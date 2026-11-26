@@ -21,7 +21,7 @@ import NotifySearchForm from "@/components/NotifySearchForm";
 import BlackFridayBanner from "@/components/BlackFridayBanner";
 import { Suspense } from "react";
 import { memoTtl } from "@/lib/memo";
-import { termGroups } from "@/lib/search-terms";
+import { searchTerms, foldTerm } from "@/lib/search-terms";
 
 const PAGE_SIZE = 48;
 
@@ -75,7 +75,7 @@ export async function HomeExperience({
   // dayOnly: renderiza so Instagram + transparencia (tela "Ofertas do dia")
   dayOnly?: boolean;
 }) {
-  const { q, categoria, aba, pagina, loja, tipo, ordem: ordemParam } =
+  const { q, categoria, aba, pagina, loja, tipo, ordem: ordemParam, bf: bfParam } =
     await searchParams;
   const query = typeof q === "string" ? q : "";
   const rawCat = typeof categoria === "string" ? categoria : "";
@@ -93,6 +93,10 @@ export async function HomeExperience({
   const merchant = typeof loja === "string" ? loja : "";
   const ordemRaw = typeof ordemParam === "string" ? ordemParam : "";
   const ordem: Ordem | "" = ordemRaw in ORDENS ? (ordemRaw as Ordem) : "";
+  // ?bf=1 — visao Black Friday: so produtos com desconto real (>=10%),
+  // ordenados pelo score de atratividade. Destino do banner BF.
+  const bf = bfParam === "1" || bfParam === "true";
+  const BF_MIN_DISCOUNT = 10;
   const cfg = TABS[tab];
 
   // Total de lojas distintas no catalogo ativo — cache 1h (agregado
@@ -113,6 +117,13 @@ export async function HomeExperience({
     tab === "produtos"
       ? `Mercado Livre · Amazon + ${storeCount.toLocaleString("pt-BR")} lojas`
       : cfg.eyebrow;
+  // Visao BF tem titulo/eyebrow proprios — feedback claro de que o
+  // botao do banner realmente mudou a lista (so descontos >= 10%).
+  const bfView = bf && !isCouponTab;
+  const viewEyebrow = bfView ? "⚡ Black Friday 2026" : eyebrow;
+  const viewTitle = bfView
+    ? "Black Friday — as maiores ofertas do ano"
+    : cfg.title;
 
   // Produtos: tudo que e item de afiliado vendavel, de todas as fontes,
   // num ranking so. Cupons: todo item de cupom/oferta — couponCode de
@@ -133,19 +144,16 @@ export async function HomeExperience({
           { externalId: { startsWith: "amz:" } },
         ],
       };
-  // Keywords: cada termo significativo precisa bater em titulo/
-  // descricao/loja (variantes de acento OR); termos sao AND entre si.
-  // "iphone 128 gb" acha "iPhone 128 GB"; "movel" acha "móvel".
-  const searchGroups = termGroups(query);
+  // Keywords: Product.searchText e a coluna normalizada (titulo+
+  // descricao+loja, minuscula, sem acento — trigger no banco). Cada
+  // termo significativo vira UMA condicao ILIKE; termos sao AND.
+  // "iphone 128 gb" exige iphone E 128 E gb; "movel" casa "móvel".
+  const qTerms = searchTerms(query).map(foldTerm);
   const searchFilter = query
-    ? searchGroups.length
+    ? qTerms.length
       ? {
-          AND: searchGroups.map((variants) => ({
-            OR: variants.flatMap((v) => [
-              { title: { contains: v, mode: "insensitive" as const } },
-              { description: { contains: v, mode: "insensitive" as const } },
-              { merchant: { contains: v, mode: "insensitive" as const } },
-            ]),
+          AND: qTerms.map((t) => ({
+            searchText: { contains: t, mode: "insensitive" as const },
           })),
         }
       : { id: -1 } // query so com stopwords — nao pode virar "sem filtro"
@@ -162,6 +170,7 @@ export async function HomeExperience({
       merchant
         ? { merchant: { equals: merchant, mode: "insensitive" as const } }
         : {},
+      bf ? { discountPct: { gte: BF_MIN_DISCOUNT } } : {},
       searchFilter,
     ],
   };
@@ -186,22 +195,14 @@ export async function HomeExperience({
     ...(merchant
       ? [Prisma.sql`LOWER("merchant") = LOWER(${merchant})`]
       : []),
-    // Mesma logica do searchFilter: AND entre termos, OR entre
-    // variantes de acento, cada variante em titulo/descricao/loja.
-    ...(query && !searchGroups.length
+    ...(bf ? [Prisma.sql`"discountPct" >= ${BF_MIN_DISCOUNT}`] : []),
+    // Mesma logica do searchFilter: AND entre termos sobre a coluna
+    // normalizada searchText (1 ILIKE por termo — usa o indice trgm).
+    ...(query && !qTerms.length
       ? [Prisma.sql`false`]
-      : searchGroups.map(
-      (variants) => Prisma.sql`(
-        ${Prisma.join(
-          variants.flatMap((v) => [
-            Prisma.sql`"title" ILIKE ${`%${v}%`}`,
-            Prisma.sql`"description" ILIKE ${`%${v}%`}`,
-            Prisma.sql`"merchant" ILIKE ${`%${v}%`}`,
-          ]),
-          " OR ",
-        )}
-      )`,
-    )),
+      : qTerms.map(
+          (t) => Prisma.sql`"searchText" ILIKE ${`%${t}%`}`,
+        )),
   ];
 
   // Sync incremental em background: nao bloqueia a resposta.
@@ -216,209 +217,286 @@ export async function HomeExperience({
   );
 
   const FLASH_WINDOW_MS = 48 * 3_600_000;
-  const now = new Date();
 
-  const [
-    pageItems,
-    total,
-    categories,
-    merchants,
-    flashDeals,
-    subtypeFacets,
-    couponTotal,
-    srcRows,
-  ] = await Promise.all([
-    isCouponTab || ordem
-      ? prisma.product.findMany({
-          where: listWhere,
-          // Cupons: os que terminam antes primeiro. Ordem escolhida:
-          // desconto / recentes / menor / maior preco.
-          orderBy: isCouponTab
-            ? [
-                { endsAt: { sort: "asc", nulls: "last" } },
-                { id: "desc" as const },
-              ]
-            : ordem
-              ? ORDENS[ordem]
-              : { discountPct: { sort: "desc", nulls: "last" } },
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
-          select: CARD_SELECT,
-        })
-      : // Produtos: ordena por atratividade — desconto real + bonus
-        // das fontes de oferta quentes (ml/amz sao catalogos pequenos
-        // de deals frescos; sem bonus afundariam no mar de prod-lomadee).
-        // Item sem desconto nao compete com oferta de verdade.
-        prisma.$queryRaw<CardProduct[]>`
-          SELECT p."id", p."externalId", p."title", p."imageUrl", p."price",
-            p."oldPrice", p."discountPct", p."currency", p."merchant",
-            p."couponCode", p."endsAt"
-          FROM "ofertacoradar"."Product" p
-          WHERE ${Prisma.join(interleaveConds, " AND ")}
-          ORDER BY
-            (COALESCE(p."discountPct", 0) + CASE
-              WHEN p."discountPct" > 0 AND p."externalId" LIKE 'ml:%' THEN 12
-              WHEN p."discountPct" > 0 AND p."externalId" LIKE 'amz:%' THEN 12
-              WHEN p."discountPct" > 0 AND p."externalId" LIKE 'camp-lomadee:%' THEN 5
-              ELSE 0
-            END) DESC,
-            p."discountPct" DESC NULLS LAST,
-            p.id DESC
-          LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}
-        `,
-    prisma.product.count({ where: listWhere }),
-    prisma.product.findMany({
-      where: {
-        active: true,
-        category: { not: null },
-        AND: [
-          sourceCond,
-          notZeroPrice,
-          notExpired,
-          { imageUrl: { not: null } },
-        ],
-      },
-      select: { category: true },
-      distinct: ["category"],
-    }),
-    prisma.product.findMany({
-      where: {
-        active: true,
-        merchant: { not: null },
-        AND: [
-          sourceCond,
-          notZeroPrice,
-          notExpired,
-          { imageUrl: { not: null } },
-        ],
-      },
-      select: { merchant: true },
-      distinct: ["merchant"],
-    }),
-    // Relampago: terminam nas proximas 48h, mais urgentes primeiro.
-    // Escopo da fonte ativa; respeita busca/categoria/loja.
-    prisma.product.findMany({
-      where: {
-        active: true,
-        AND: [
-          sourceCond,
-          notZeroPrice,
-          { imageUrl: { not: null } },
-          category ? { category: { in: rawSlugsFor(category) } } : {},
-          merchant
-            ? { merchant: { equals: merchant, mode: "insensitive" as const } }
-            : {},
-          searchFilter,
-          {
-            endsAt: {
-              gte: now,
-              lte: new Date(now.getTime() + FLASH_WINDOW_MS),
+  // Pacote unico de dados do catalogo p/ os filtros atuais — lista,
+  // facetas, contadores e cliques. Vai p/ cache em memoria (memoTtl,
+  // 2min): pageviews repetidos — inclusive os ~9 queries do
+  // Promise.all — nao voltam ao banco. Scrapes rodam 1x/dia por fonte,
+  // entao 2min de atraso e imperceptivel.
+  async function loadBundle() {
+    const now = new Date();
+
+    const [
+      pageItems,
+      total,
+      categories,
+      merchants,
+      flashDeals,
+      subtypeFacets,
+      couponTotal,
+      srcRows,
+    ] = await Promise.all([
+      isCouponTab || ordem
+        ? prisma.product.findMany({
+            where: listWhere,
+            // Cupons: os que terminam antes primeiro. Ordem escolhida:
+            // desconto / recentes / menor / maior preco.
+            orderBy: isCouponTab
+              ? [
+                  { endsAt: { sort: "asc", nulls: "last" } },
+                  { id: "desc" as const },
+                ]
+              : ordem
+                ? ORDENS[ordem]
+                : { discountPct: { sort: "desc", nulls: "last" } },
+            skip: (page - 1) * PAGE_SIZE,
+            take: PAGE_SIZE,
+            select: CARD_SELECT,
+          })
+        : // Produtos: ordena por atratividade — desconto real + bonus
+          // das fontes de oferta quentes (ml/amz sao catalogos pequenos
+          // de deals frescos; sem bonus afundariam no mar de prod-lomadee).
+          // Item sem desconto nao compete com oferta de verdade.
+          prisma.$queryRaw<CardProduct[]>`
+            SELECT p."id", p."externalId", p."title", p."imageUrl", p."price",
+              p."oldPrice", p."discountPct", p."currency", p."merchant",
+              p."couponCode", p."endsAt"
+            FROM "ofertacoradar"."Product" p
+            WHERE ${Prisma.join(interleaveConds, " AND ")}
+            ORDER BY
+              (COALESCE(p."discountPct", 0) + CASE
+                WHEN p."discountPct" > 0 AND p."externalId" LIKE 'ml:%' THEN 12
+                WHEN p."discountPct" > 0 AND p."externalId" LIKE 'amz:%' THEN 12
+                WHEN p."discountPct" > 0 AND p."externalId" LIKE 'camp-lomadee:%' THEN 5
+                ELSE 0
+              END) DESC,
+              p."discountPct" DESC NULLS LAST,
+              p.id DESC
+            LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}
+          `,
+      prisma.product.count({ where: listWhere }),
+      prisma.product.findMany({
+        where: {
+          active: true,
+          category: { not: null },
+          AND: [
+            sourceCond,
+            notZeroPrice,
+            notExpired,
+            { imageUrl: { not: null } },
+          ],
+        },
+        select: { category: true },
+        distinct: ["category"],
+      }),
+      prisma.product.findMany({
+        where: {
+          active: true,
+          merchant: { not: null },
+          AND: [
+            sourceCond,
+            notZeroPrice,
+            notExpired,
+            { imageUrl: { not: null } },
+          ],
+        },
+        select: { merchant: true },
+        distinct: ["merchant"],
+      }),
+      // Relampago: terminam nas proximas 48h, mais urgentes primeiro.
+      // Escopo da fonte ativa; respeita busca/categoria/loja.
+      prisma.product.findMany({
+        where: {
+          active: true,
+          AND: [
+            sourceCond,
+            notZeroPrice,
+            { imageUrl: { not: null } },
+            category ? { category: { in: rawSlugsFor(category) } } : {},
+            merchant
+              ? { merchant: { equals: merchant, mode: "insensitive" as const } }
+              : {},
+            searchFilter,
+            {
+              endsAt: {
+                gte: now,
+                lte: new Date(now.getTime() + FLASH_WINDOW_MS),
+              },
             },
-          },
-        ],
-      },
-      orderBy: { endsAt: "asc" },
-      take: 12,
-      // so os ids — flashDeals serve apenas p/ deduplicar a lista
-      select: { id: true },
-    }),
+          ],
+        },
+        orderBy: { endsAt: "asc" },
+        take: 12,
+        // so os ids — flashDeals serve apenas p/ deduplicar a lista
+        select: { id: true },
+      }),
 
-    // Contagem por subtipo dentro da categoria ativa (mesmos filtros da lista)
-    subDefs.length
-      ? prisma.product.groupBy({
-          by: ["subtype"],
+      // Contagem por subtipo dentro da categoria ativa (mesmos filtros da lista)
+      subDefs.length
+        ? prisma.product.groupBy({
+            by: ["subtype"],
+            where: {
+              active: true,
+              subtype: { not: null },
+              AND: [
+                sourceCond,
+                notZeroPrice,
+                notExpired,
+                { imageUrl: { not: null } },
+                { category: { in: rawSlugsFor(category) } },
+                merchant
+                  ? { merchant: { equals: merchant, mode: "insensitive" as const } }
+                  : {},
+                searchFilter,
+              ],
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      // Total de cupons/ofertas do catalogo inteiro (sem filtros) p/ o cabecalho
+      prisma.product.count({
+        where: {
+          active: true,
+          imageUrl: { not: null },
+          OR: [
+            { couponCode: { not: "" } },
+            { externalId: { startsWith: "camp-lomadee:" } },
+          ],
+          AND: [notExpired],
+        },
+      }),
+      // Merchants visiveis por fonte em UMA query (FILTER por prefixo) ->
+      // secao "Lojas em destaque" + total do catalogo de produtos.
+      // Uma query so porque o pool do banco e pequeno (connection_limit baixo).
+      prisma.$queryRaw<
+        { merchant: string; camp: bigint; prod: bigint; ml: bigint; aw: bigint; amz: bigint }[]
+      >`
+        SELECT "merchant",
+          COUNT(*) FILTER (WHERE "externalId" LIKE 'camp-lomadee:%') AS camp,
+          COUNT(*) FILTER (WHERE "externalId" LIKE 'prod-lomadee:%') AS prod,
+          COUNT(*) FILTER (WHERE "externalId" LIKE 'ml:%')   AS ml,
+          COUNT(*) FILTER (WHERE "externalId" LIKE 'aw:%')   AS aw,
+          COUNT(*) FILTER (WHERE "externalId" LIKE 'amz:%')  AS amz
+        FROM "ofertacoradar"."Product"
+        WHERE active
+          AND "merchant" IS NOT NULL
+          AND "imageUrl" IS NOT NULL
+          AND ("price" IS NULL OR "price" <> 0)
+          AND ("endsAt" IS NULL OR "endsAt" >= now())
+        GROUP BY "merchant"
+      `,
+    ]);
+
+    // srcRows: uma linha por merchant com contagem por prefixo de fonte —
+    // alimenta o total do catalogo de produtos. COUNT volta bigint →
+    // normaliza p/ number aqui dentro (JSON nao serializa bigint).
+    let catalogTotal = 0;
+    for (const r of srcRows) {
+      catalogTotal +=
+        Number(r.camp) +
+        Number(r.prod) +
+        Number(r.ml) +
+        Number(r.aw) +
+        Number(r.amz);
+    }
+    const headerTotal = isCouponTab ? couponTotal : catalogTotal;
+
+    const categoryList = [
+      ...new Set(
+        categories
+          .map((c) => (c.category ? canonicalCategory(c.category) : null))
+          .filter((c): c is string => !!c),
+      ),
+    ].sort(
+      (a, b) =>
+        (CATEGORY_ORDER.indexOf(a) + 1 || 999) -
+        (CATEGORY_ORDER.indexOf(b) + 1 || 999),
+    );
+
+    const merchantList = merchants
+      .map((m) => m.merchant)
+      .filter((m): m is string => !!m)
+      .sort((a, b) => a.localeCompare(b, "pt-BR"))
+      .slice(0, 200);
+
+    const flashIdSet = new Set(flashDeals.map((p) => p.id));
+    const items = pageItems.filter((p) => !flashIdSet.has(p.id));
+
+    // Cliques por produto (30d) para prova social nos cards
+    const monthAgo = new Date(now.getTime() - 30 * 86_400_000);
+    const clickGroups = items.length
+      ? await prisma.click.groupBy({
+          by: ["productId"],
           where: {
-            active: true,
-            subtype: { not: null },
-            AND: [
-              sourceCond,
-              notZeroPrice,
-              notExpired,
-              { imageUrl: { not: null } },
-              { category: { in: rawSlugsFor(category) } },
-              merchant
-                ? { merchant: { equals: merchant, mode: "insensitive" as const } }
-                : {},
-              searchFilter,
-            ],
+            productId: { in: items.map((p) => p.id) },
+            createdAt: { gte: monthAgo },
           },
           _count: { _all: true },
         })
-      : Promise.resolve([]),
-    // Total de cupons/ofertas do catalogo inteiro (sem filtros) p/ o cabecalho
-    prisma.product.count({
-      where: {
-        active: true,
-        imageUrl: { not: null },
-        OR: [
-          { couponCode: { not: "" } },
-          { externalId: { startsWith: "camp-lomadee:" } },
-        ],
-        AND: [notExpired],
-      },
-    }),
-    // Merchants visiveis por fonte em UMA query (FILTER por prefixo) ->
-    // secao "Lojas em destaque" + total do catalogo de produtos.
-    // Uma query so porque o pool do banco e pequeno (connection_limit baixo).
-    prisma.$queryRaw<
-      { merchant: string; camp: bigint; prod: bigint; ml: bigint; aw: bigint; amz: bigint }[]
-    >`
-      SELECT "merchant",
-        COUNT(*) FILTER (WHERE "externalId" LIKE 'camp-lomadee:%') AS camp,
-        COUNT(*) FILTER (WHERE "externalId" LIKE 'prod-lomadee:%') AS prod,
-        COUNT(*) FILTER (WHERE "externalId" LIKE 'ml:%')   AS ml,
-        COUNT(*) FILTER (WHERE "externalId" LIKE 'aw:%')   AS aw,
-        COUNT(*) FILTER (WHERE "externalId" LIKE 'amz:%')  AS amz
-      FROM "ofertacoradar"."Product"
-      WHERE active
-        AND "merchant" IS NOT NULL
-        AND "imageUrl" IS NOT NULL
-        AND ("price" IS NULL OR "price" <> 0)
-        AND ("endsAt" IS NULL OR "endsAt" >= now())
-      GROUP BY "merchant"
-    `,
-  ]);
+      : [];
+    const clickEntries = clickGroups.map(
+      (g) => [g.productId, g._count._all] as [number, number],
+    );
 
-  // srcRows: uma linha por merchant com contagem por prefixo de fonte —
-  // alimenta o total do catalogo de produtos.
-  let catalogTotal = 0;
-  for (const r of srcRows) {
-    catalogTotal +=
-      Number(r.camp) +
-      Number(r.prod) +
-      Number(r.ml) +
-      Number(r.aw) +
-      Number(r.amz);
+    return {
+      items,
+      total,
+      headerTotal,
+      categoryList,
+      merchantList,
+      subtypeFacets,
+      clickEntries,
+    };
   }
-  const headerTotal = isCouponTab ? couponTotal : catalogTotal;
 
-
-  const categoryList = [
-    ...new Set(
-      categories
-        .map((c) => (c.category ? canonicalCategory(c.category) : null))
-        .filter((c): c is string => !!c),
+  const bundleKey = [
+    "home",
+    tab,
+    query.trim().toLowerCase(),
+    category,
+    subtype,
+    merchant.toLowerCase(),
+    ordem,
+    String(page),
+    bf ? "bf" : "",
+  ].join("|");
+  const bundle = JSON.parse(
+    await memoTtl(`home:${bundleKey}`, 120_000, async () =>
+      JSON.stringify(await loadBundle()),
     ),
-  ].sort(
-    (a, b) =>
-      (CATEGORY_ORDER.indexOf(a) + 1 || 999) -
-      (CATEGORY_ORDER.indexOf(b) + 1 || 999),
-  );
+  ) as {
+    items: CardProduct[];
+    total: number;
+    headerTotal: number;
+    categoryList: string[];
+    merchantList: string[];
+    subtypeFacets: { subtype: string | null; _count: { _all: number } }[];
+    clickEntries: [number, number][];
+  };
+  // JSON nao carrega Date — revive endsAt p/ o card calcular urgencia
+  for (const p of bundle.items) {
+    const e = p.endsAt as unknown;
+    if (typeof e === "string") p.endsAt = new Date(e);
+  }
+
+  const {
+    items,
+    total,
+    headerTotal,
+    categoryList,
+    merchantList,
+    subtypeFacets,
+    clickEntries,
+  } = bundle;
 
   // Contagem por subtipo dentro da categoria ativa (veio no batch)
-  const subtypeCounts = new Map<string, number>();
-  for (const f of subtypeFacets) {
-    if (f.subtype) subtypeCounts.set(f.subtype, f._count._all);
-  }
+  const subtypeCounts = new Map(
+    subtypeFacets.map((f) => [f.subtype, f._count._all]),
+  );
   // Mostra so subtipos com itens; o subtipo ativo sempre aparece (mesmo zerado)
   const visibleSubs = subDefs.filter(
     (d) => (subtypeCounts.get(d.slug) ?? 0) > 0 || d.slug === subtype,
   );
-  const merchantList = merchants
-    .map((m) => m.merchant)
-    .filter((m): m is string => !!m)
-    .sort((a, b) => a.localeCompare(b, "pt-BR"))
-    .slice(0, 200);
 
   const qs = (extra: Record<string, string>) => {
     const p = new URLSearchParams();
@@ -427,6 +505,7 @@ export async function HomeExperience({
     if (category && subtype) p.set("tipo", subtype);
     if (merchant) p.set("loja", merchant);
     if (ordem) p.set("ordem", ordem);
+    if (bf) p.set("bf", "1");
     // Produtos e a aba padrao — so grava ?aba= na aba Cupons
     if (isCouponTab) p.set("aba", "cupons");
     for (const [k, v] of Object.entries(extra)) {
@@ -440,22 +519,7 @@ export async function HomeExperience({
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const hasNextPage = page < totalPages;
-  const flashIds = new Set(flashDeals.map((p) => p.id));
-  const items = pageItems.filter((p) => !flashIds.has(p.id));
-
-  // Cliques por produto (30d) para prova social nos cards
-  const monthAgo = new Date(now.getTime() - 30 * 86_400_000);
-  const clickGroups = items.length
-    ? await prisma.click.groupBy({
-        by: ["productId"],
-        where: {
-          productId: { in: items.map((p) => p.id) },
-          createdAt: { gte: monthAgo },
-        },
-        _count: { _all: true },
-      })
-    : [];
-  const clickMap = new Map(clickGroups.map((g) => [g.productId, g._count._all]));
+  const clickMap = new Map(clickEntries);
 
 
   return (
@@ -469,10 +533,10 @@ export async function HomeExperience({
           <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-3 text-center sm:gap-6">
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-600 dark:text-emerald-400 sm:text-[11px]">
-                {eyebrow}
+                {viewEyebrow}
               </p>
               <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-900 dark:text-white sm:mt-1.5 sm:text-3xl lg:text-4xl">
-                {cfg.title}
+                {viewTitle}
               </h1>
               <p className="mt-1 hidden text-sm text-zinc-500 dark:text-zinc-400 sm:mt-2 sm:block">
                 {headerTotal.toLocaleString("pt-BR")} {cfg.noun} conferidas ·
@@ -589,10 +653,10 @@ export async function HomeExperience({
           <div className="mb-4 flex items-end justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-emerald-600">
-                {eyebrow}
+                {viewEyebrow}
               </p>
               <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">
-                {cfg.title}
+                {viewTitle}
               </h2>
             </div>
             <span aria-live="polite" className="text-sm font-medium text-zinc-500">

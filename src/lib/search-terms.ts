@@ -26,6 +26,11 @@ const PLAIN = "aeiouc";
 const STRIP = /[\u0300-\u036f]/g;
 const unaccent = (s: string) => s.normalize("NFD").replace(STRIP, "");
 
+/** Termo pronto p/ casar com Product.searchText (lower + sem acento). */
+export function foldTerm(term: string): string {
+  return unaccent(term.toLowerCase());
+}
+
 /** Termos significativos da query (lowercase, sem stopwords, max 6). */
 export function searchTerms(q: string): string[] {
   const out: string[] = [];

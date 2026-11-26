@@ -112,6 +112,12 @@ export default function SearchBar({
       className="mt-5 flex w-full max-w-2xl flex-col gap-2.5 rounded-2xl border-2 border-emerald-200/80 bg-white p-3 shadow-xl shadow-emerald-900/10 sm:p-4 dark:border-emerald-800/50 dark:bg-zinc-900 dark:shadow-black/30"
     >
       <input type="hidden" name="aba" value={params.get("aba") ?? ""} />
+      {params.get("bf") && (
+        <input type="hidden" name="bf" value={params.get("bf")!} />
+      )}
+      {params.get("ordem") && (
+        <input type="hidden" name="ordem" value={params.get("ordem")!} />
+      )}
       {params.get("categoria") && (
         <input type="hidden" name="categoria" value={params.get("categoria")!} />
       )}

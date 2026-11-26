@@ -17,6 +17,10 @@ model Product {
   externalId   String?  @unique
   title        String
   description  String?
+  // Coluna gerada por trigger (title+description+merchant, lower+sem
+  // acento) — busca por keywords em 1 condicao/termo. Nao enviar no
+  // create/update: o trigger preenche.
+  searchText   String?
   imageUrl     String?
   price        Float?
   oldPrice     Float?

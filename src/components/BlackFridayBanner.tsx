@@ -51,7 +51,7 @@ export default function BlackFridayBanner() {
 
   return (
     <Link
-      href="/?ordem=desconto"
+      href="/?bf=1#catalogo"
       className="group relative mb-6 block overflow-hidden rounded-3xl bg-zinc-950 px-5 py-6 text-center shadow-2xl shadow-black/40 sm:mb-8 sm:px-8 sm:py-8"
     >
       {/* brilhos de fundo — amarelo BF + verde da marca */}

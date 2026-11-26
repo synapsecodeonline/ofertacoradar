@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
-import { termGroups, searchTerms } from "@/lib/search-terms";
+import { memoTtl } from "@/lib/memo";
+import { searchTerms, foldTerm } from "@/lib/search-terms";
 
 export const dynamic = "force-dynamic";
 
@@ -14,22 +15,25 @@ export async function GET(request: Request) {
   const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return Response.json({ products: [], merchants: [] });
 
-  const groups = termGroups(q);
-  if (!groups.length) return Response.json({ products: [], merchants: [] });
+  // Mesma logica da home: AND entre termos sobre searchText (coluna
+  // normalizada lower+sem acento) — 1 condicao por termo.
+  const qTerms = searchTerms(q).map(foldTerm);
+  if (!qTerms.length) return Response.json({ products: [], merchants: [] });
   const like = `%${q.slice(0, 80)}%`;
   const terms = searchTerms(q);
 
-  const [products, merchants] = await Promise.all([
+  // Cache 60s por termo normalizado — o autocomplete dispara a cada
+  // tecla e buscas populares se repetem o dia inteiro.
+  const cacheKey = `search:${q.toLowerCase().replace(/\s+/g, " ").slice(0, 80)}`;
+  const payload = JSON.parse(
+    await memoTtl(cacheKey, 60_000, async () => {
+      const [products, merchants] = await Promise.all([
     prisma.product.findMany({
       where: {
         active: true,
         imageUrl: { not: null },
-        AND: groups.map((variants) => ({
-          OR: variants.flatMap((v) => [
-            { title: { contains: v, mode: "insensitive" as const } },
-            { description: { contains: v, mode: "insensitive" as const } },
-            { merchant: { contains: v, mode: "insensitive" as const } },
-          ]),
+        AND: qTerms.map((t) => ({
+          searchText: { contains: t, mode: "insensitive" as const },
         })),
       },
       select: {
@@ -61,12 +65,15 @@ export async function GET(request: Request) {
       distinct: ["merchant"],
       take: 5,
     }),
-  ]);
+      ]);
+      return JSON.stringify({
+        products,
+        merchants: merchants
+          .map((m) => m.merchant)
+          .filter((m): m is string => !!m),
+      });
+    }),
+  ) as { products: unknown[]; merchants: string[] };
 
-  return Response.json({
-    products,
-    merchants: merchants
-      .map((m) => m.merchant)
-      .filter((m): m is string => !!m),
-  });
+  return Response.json(payload);
 }
