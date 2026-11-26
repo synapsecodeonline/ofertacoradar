@@ -36,6 +36,11 @@ function getFont() {
 
 const imgCache = new Map<string, { uri: string; exp: number }>();
 
+const BF_SELECT = {
+  id: true, title: true, imageUrl: true, price: true,
+  oldPrice: true, discountPct: true, currency: true, merchant: true,
+} as const;
+
 async function imageToDataUri(url: string): Promise<string | null> {
   const hit = imgCache.get(url);
   if (hit && hit.exp > Date.now()) return hit.uri;
@@ -113,10 +118,7 @@ export async function GET(req: Request) {
   const product = fixedId
     ? await prisma.product.findUnique({
         where: { id: Number(fixedId) },
-        select: {
-          id: true, title: true, imageUrl: true, price: true,
-          oldPrice: true, discountPct: true, currency: true, merchant: true,
-        },
+        select: BF_SELECT,
       })
     : await prisma.product.findFirst({
         where: {
@@ -125,11 +127,30 @@ export async function GET(req: Request) {
           discountPct: { gte: 30 },
         },
         orderBy: { discountPct: "desc" },
-        select: {
-          id: true, title: true, imageUrl: true, price: true,
-          oldPrice: true, discountPct: true, currency: true, merchant: true,
-        },
+        select: BF_SELECT,
       });
+
+  // ?ids=1,2,3 -> fileira de mini-cards (feed/story comparativo)
+  const idList = (url.searchParams.get("ids") ?? "")
+    .split(",")
+    .map(Number)
+    .filter((n) => n > 0)
+    .slice(0, 3);
+  const multi = idList.length
+    ? (
+        await Promise.all(
+          idList.map((id) =>
+            prisma.product.findUnique({ where: { id }, select: BF_SELECT }),
+          ),
+        )
+      ).filter((p): p is NonNullable<typeof p> => !!p)
+    : [];
+  const multiWithImg = await Promise.all(
+    multi.map(async (p) => ({
+      ...p,
+      img: p.imageUrl ? await imageToDataUri(p.imageUrl) : null,
+    })),
+  );
 
   const IMG = compact ? 190 : 300;
   const imgUri = product?.imageUrl ? await imageToDataUri(product.imageUrl) : null;
@@ -229,12 +250,154 @@ export async function GET(req: Request) {
               color: "#FFD60A",
             }}
           >
-            {discount ? `até ${discount}% OFF agora mesmo` : "ofertas todos os dias"}
+            {(() => { const md = multiWithImg.length ? Math.max(...multiWithImg.map((p) => p.discountPct ?? 0)) : (discount ?? 0); return md > 0 ? `até ${Math.round(md)}% OFF agora mesmo` : "ofertas todos os dias"; })()}
           </div>
         </div>
 
-        {/* card do produto */}
-        {product && (
+        {/* fileira de mini-cards (?ids=) */}
+        {multiWithImg.length > 1 && (
+          <div
+            style={{
+              display: "flex",
+              marginTop: isStory ? 80 : compact ? 26 : 48,
+              marginLeft: isStory ? 90 : compact ? 56 : 80,
+              marginRight: isStory ? 90 : compact ? 56 : 80,
+              justifyContent: "space-between",
+            }}
+          >
+            {multiWithImg.map((p) => {
+              const d = p.discountPct ? Math.round(p.discountPct) : null;
+              const lines = wrapTitle(p.title ?? "", 30).slice(0, 2);
+              const thumb = isStory ? 170 : compact ? 120 : 150;
+              return (
+                <div
+                  key={p.id}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    background: "#ffffff",
+                    borderRadius: 22,
+                    padding: compact ? 14 : 22,
+                    width: "31.5%",
+                    boxShadow: "0 16px 50px rgba(0,0,0,0.5)",
+                  }}
+                >
+                  {p.img && (
+                    <div
+                      style={{
+                        display: "flex",
+                        width: thumb,
+                        height: thumb,
+                        borderRadius: 14,
+                        overflow: "hidden",
+                        background: "#f4f4f5",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={p.img}
+                        width={thumb}
+                        height={thumb}
+                        style={{ objectFit: "contain", width: thumb, height: thumb }}
+                      />
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      marginTop: compact ? 10 : 14,
+                    }}
+                  >
+                    {lines.map((l, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          fontSize: isStory ? 21 : compact ? 16 : 19,
+                          fontWeight: 800,
+                          color: "#111111",
+                          lineHeight: 1.2,
+                          textAlign: "center",
+                        }}
+                      >
+                        {l}
+                      </div>
+                    ))}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      marginTop: compact ? 8 : 12,
+                    }}
+                  >
+                    {p.oldPrice && p.oldPrice > (p.price ?? 0) && (
+                      <div
+                        style={{
+                          fontSize: isStory ? 17 : compact ? 13 : 15,
+                          fontWeight: 700,
+                          color: "#9ca3af",
+                          textDecoration: "line-through",
+                          marginRight: 10,
+                        }}
+                      >
+                        {formatPrice(p.oldPrice, p.currency)}
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        fontSize: isStory ? 27 : compact ? 20 : 24,
+                        fontWeight: 900,
+                        color: "#059669",
+                      }}
+                    >
+                      {formatPrice(p.price, p.currency)}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      marginTop: compact ? 8 : 10,
+                    }}
+                  >
+                    {d != null && (
+                      <div
+                        style={{
+                          background: "#FFD60A",
+                          color: "#000",
+                          fontSize: isStory ? 19 : compact ? 15 : 17,
+                          fontWeight: 900,
+                          padding: "5px 14px",
+                          borderRadius: 10,
+                          marginRight: 10,
+                        }}
+                      >
+                        -{d}%
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        fontSize: isStory ? 14 : compact ? 11 : 13,
+                        fontWeight: 700,
+                        color: "#6b7280",
+                      }}
+                    >
+                      {p.merchant}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* card do produto (produto unico) */}
+        {multiWithImg.length <= 1 && product && (
           <div
             style={{
               display: "flex",
