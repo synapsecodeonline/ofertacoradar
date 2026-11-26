@@ -90,7 +90,7 @@ export async function GET() {
       <g:brand>${esc(brand)}</g:brand>
       <g:product_type>${esc(p.category ?? "ofertas")}</g:product_type>
       ${p.couponCode ? `<g:coupon_code>${esc(p.couponCode)}</g:coupon_code>` : ""}
-      <g:condition>new</g:condition>
+      <g:condition>${/usado|seminovo|recondicionado|semi novo/i.test(p.title) ? "used" : "new"}</g:condition>
       <g:identifier_exists>false</g:identifier_exists>
       <g:updated_at>${p.updatedAt.toISOString()}</g:updated_at>
     </item>`;
