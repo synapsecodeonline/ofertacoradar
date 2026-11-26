@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { siteUrl } from "@/lib/site";
 import { brandFromTitle } from "@/lib/brands";
 import { memoTtl } from "@/lib/memo";
+import { gmcExcludedIds } from "@/lib/gmc-exclude";
 
 export const dynamic = "force-dynamic";
 
@@ -63,8 +64,10 @@ export async function GET() {
     take: 25000,
   });
 
+  const excluded = await gmcExcludedIds();
   const base = siteUrl();
   const items = products
+    .filter((p) => !excluded.has(p.id))
     .map((p) => {
       const link = `${base}/produto/${p.id}`;
       const imgProxy = `${base}/api/img?u=${encodeURIComponent(p.imageUrl!)}`;
