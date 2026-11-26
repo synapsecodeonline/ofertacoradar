@@ -94,6 +94,17 @@ export async function GET(req: Request) {
   const isStory = url.searchParams.get("size") === "story";
   const H = isStory ? 1920 : 1350;
 
+  // headline aceita \n (ou %0A na URL) pra quebrar em ate 3 linhas;
+  // fonte encolhe conforme o tamanho total do texto
+  const DEFAULT_HEADLINE =
+    "O menor preço do ano\nnão está na loja. Está aqui.";
+  const headlineText = headline ?? DEFAULT_HEADLINE;
+  const headlineLines = headlineText.split(/\n/).filter(Boolean).slice(0, 3);
+  const hLen = headlineLines.join("").length;
+  const hSize = isStory
+    ? hLen > 90 ? 52 : hLen > 60 ? 62 : 74
+    : hLen > 90 ? 40 : hLen > 60 ? 48 : hLen > 35 ? 56 : 64;
+
   const product = fixedId
     ? await prisma.product.findUnique({
         where: { id: Number(fixedId) },
@@ -183,14 +194,26 @@ export async function GET(req: Request) {
         >
           <div
             style={{
-              fontSize: isStory ? (headline ? 80 : 74) : (headline ? 64 : 58),
-              fontWeight: 900,
-              color: "#ffffff",
-              lineHeight: 1.15,
-              letterSpacing: -1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
             }}
           >
-            {headline ?? "A maior Black Friday do Brasil não é de uma loja. É de todas."}
+            {headlineLines.map((l, i) => (
+              <div
+                key={i}
+                style={{
+                  fontSize: hSize,
+                  fontWeight: 900,
+                  color: "#ffffff",
+                  lineHeight: 1.15,
+                  letterSpacing: -1,
+                  textAlign: "center",
+                }}
+              >
+                {l}
+              </div>
+            ))}
           </div>
           <div
             style={{
