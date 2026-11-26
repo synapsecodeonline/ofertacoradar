@@ -3,6 +3,7 @@ import { hasAdminSession } from "@/lib/adminSession";
 import { isBot } from "@/lib/bots";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { isExcludedIp } from "@/lib/excludedIps";
+import { isExcludedUa } from "@/lib/excludedUa";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,8 @@ export async function POST(req: Request) {
     }
 
     // IP excluido (STATS_EXCLUDE_IPS) — ex: IP publico de casa
-    if (isExcludedIp(req)) {
+    const userAgent = req.headers.get("user-agent");
+    if (isExcludedIp(req) || isExcludedUa(userAgent)) {
       return Response.json({ ok: true });
     }
 
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
     }
 
     // bots/crawlers nao sao visitas reais
-    if (isBot(req.headers.get("user-agent"))) {
+    if (isBot(userAgent)) {
       return Response.json({ ok: true });
     }
 
@@ -69,7 +71,7 @@ export async function POST(req: Request) {
           productId: eventProductId,
           sessionId: typeof body?.sid === "string" ? body.sid.slice(0, 60) : null,
           referer: req.headers.get("referer")?.slice(0, 480) ?? null,
-          userAgent: req.headers.get("user-agent")?.slice(0, 300) ?? null,
+          userAgent: userAgent?.slice(0, 300) ?? null,
           utmSource: pick("utm_source") ?? pick("utmSource"),
           utmMedium: pick("utm_medium") ?? pick("utmMedium"),
           utmCampaign: pick("utm_campaign") ?? pick("utmCampaign"),

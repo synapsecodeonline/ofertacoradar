@@ -5,6 +5,7 @@ import { isBot } from "@/lib/bots";
 import { siteUrl } from "@/lib/site";
 import { hasAdminSession } from "@/lib/adminSession";
 import { isExcludedIp } from "@/lib/excludedIps";
+import { isExcludedUa } from "@/lib/excludedUa";
 
 // Slug bonito p/ URL de produto ML (/{slug}/p/MLB{id}) — o ML
 // resolve pelo /p/ID, o slug e cosmetico. Minusculo, sem acento,
@@ -44,6 +45,8 @@ export async function GET(
     if (isBot(userAgent)) return;
     // IP excluido (STATS_EXCLUDE_IPS) — ex: IP publico de casa
     if (isExcludedIp(request)) return;
+    // UA excluido (STATS_EXCLUDE_UA) — ex: navegador do IG de um aparelho
+    if (isExcludedUa(userAgent)) return;
     // dispositivo opt-out (/api/stats-off) — nao conta clique nem evento
     if (request.cookies.get("stats_off")?.value === "1") return;
     // admin logado (cookie admin_session) — nao conta proprio clique
