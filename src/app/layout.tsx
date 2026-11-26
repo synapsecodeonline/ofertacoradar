@@ -10,7 +10,7 @@ import AuthButton from "@/components/AuthButton";
 import PageViewTracker from "@/components/PageViewTracker";
 import ChatwootWidget from "@/components/ChatwootWidget";
 import DbStatusBanner from "@/components/DbStatusBanner";
-import NavProgress from "@/components/NavProgress";
+import TopProgress from "@/components/TopProgress";
 import PendingAlertsGuard from "@/components/PendingAlertsGuard";
 import SkipLink from "@/components/SkipLink";
 
@@ -83,16 +83,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             __html: `try{var t=localStorage.getItem("theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}`,
           }}
         />
-        {/* Loader unico do boot: mesmo overlay do NavProgress (spinner
-            centralizado), injetado no <body> assim que o HTML o parseia.
-            Cobre a janela entre o primeiro paint e a hidratacao do React —
-            depois o NavProgress assume sem troca visual. Some no
-            window.load (failsafe 15s). z-[190] fica ABAIXO do overlay
-            do NavProgress (z-200): quando ele monta, este ja esta
-            escondido atras. */}
+        {/* Barra de progresso do boot (F5/primeira visita): fininha no
+            topo, injetada no <body> assim que o HTML parseia — cobre a
+            janela ate o window.load sem bloquear nada (pointer-events:
+            none). Some no load (failsafe 8s). Depois o TopProgress
+            assume as navegacoes internas. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var done=false,el=null;var finish=function(){done=true;if(el&&el.parentNode)el.parentNode.removeChild(el)};var attach=function(){var b=document.body;if(!b)return false;el=document.createElement("div");el.setAttribute("data-boot-progress","1");el.style.cssText="position:fixed;inset:0;z-index:190;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(9,9,11,.55);backdrop-filter:blur(3px)";var s=document.createElement("div");s.style.cssText="width:48px;height:48px;border-radius:9999px;border:3px solid rgba(52,211,153,.25);border-top-color:#34d399;animation:navspin .8s linear infinite";var st=document.createElement("style");st.textContent="@keyframes navspin{to{transform:rotate(360deg)}}";var p=document.createElement("p");p.style.cssText="font-size:14px;font-weight:600;color:rgba(255,255,255,.9)";p.textContent="Carregando ofertas…";el.appendChild(st);el.appendChild(s);el.appendChild(p);b.appendChild(el);return true};var iv=setInterval(function(){if(done)return clearInterval(iv);if(attach())clearInterval(iv)},50);if(document.readyState==="complete")finish();else window.addEventListener("load",finish);setTimeout(finish,15000)})()`,
+            __html: `(function(){var el=null,f=null,tick=null;var finish=function(){if(tick)clearInterval(tick);tick=null;if(f){f.style.width="100%";f.style.transition="width .25s ease,opacity .3s ease .2s";setTimeout(function(){if(el){el.style.opacity="0";setTimeout(function(){if(el&&el.parentNode)el.parentNode.removeChild(el)},450)}},200)}else if(el&&el.parentNode)el.parentNode.removeChild(el)};var iv=setInterval(function(){if(el)return clearInterval(iv);var b=document.body;if(!b)return;el=document.createElement("div");el.setAttribute("data-boot-progress","1");el.style.cssText="position:fixed;top:0;left:0;right:0;height:3px;z-index:190;pointer-events:none;background:rgba(16,185,129,.15)";f=document.createElement("div");f.style.cssText="height:100%;width:0;background:linear-gradient(90deg,#059669,#34d399,#5eead4);box-shadow:0 0 10px rgba(52,211,153,.7);transition:width .15s ease-out";el.appendChild(f);b.appendChild(el);var t0=Date.now();tick=setInterval(function(){var p=Math.min(92,(Date.now()-t0)/75);f.style.width=p+"%"},100);if(document.readyState==="complete")finish();else window.addEventListener("load",finish);setTimeout(finish,8000)},50)})()`,
           }}
         />
         {/* Pixels de remarketing — so carrega se o ID estiver configurado.
@@ -241,7 +239,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </footer>
         <PageViewTracker />
         <ChatwootWidget />
-        <NavProgress />
+        <TopProgress />
         <PendingAlertsGuard />
       </body>
     </html>

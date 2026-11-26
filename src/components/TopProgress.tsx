@@ -1,49 +1,87 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
 
-// Overlay de carregamento: aparece em QUALQUER navegacao interna
-// (clique, form GET, voltar/avancar, router.push) e so some quando a
-// pagina nova ASSENTOU de verdade:
-//   - DOM sem mutacoes ha ~1s (streaming SSR encerrado — cada chunk
-//     do RSC gera mutacao, entao silencio = stream terminou)
-//   - todas as imagens do conteudo completas (lazy abaixo da dobra
-//     nao conta — so carrega ao rolar)
-//   - fontes web carregadas
-// E tudo isso sustentado por ~1s seguido — um "vale" entre chunks
-// nao engana. Nao da pra medir o fetch do RSC de forma confiavel
-// (o router nao passa por window.fetch de jeito observavel), entao
-// a fonte da verdade e o DOM: enquanto o stream entrega, o DOM muda.
-// Imagens de CDN remota (ML/Amazon) que travam nao podem segurar a
-// barra: depois de 5s de commit a checagem de imagens e abandonada.
-// Failsafe de 10s + watchdog de 15s: nunca fica preso.
-function ProgressBar() {
-  const pathname = usePathname();
-  const [loading, setLoading] = useState(false);
-  const pendingNav = useRef(false); // navegacao em andamento
-  const navTarget = useRef<string | null>(null); // "path?search" de destino
+// Barra de progresso no TOPO (estilo YouTube): aparece em qualquer
+// navegacao interna (clique, form GET, voltar/avancar, router.push)
+// e some quando a pagina nova ASSENTA — DOM sem mutacoes ha ~500ms
+// sustentado por ~800ms + rede same-origin zerada. NAO espera
+// imagens/fontes: a barra e so feedback, nunca bloqueia a tela —
+// scroll e cliques seguem livres o ciclo inteiro.
+// A prova de "carregou" e o DOM (o router nao passa por window.fetch
+// de forma observavel): enquanto o stream RSC entrega, o DOM muda.
+// Deteccao identica a do antigo NavProgress: listeners de
+// click/submit/popstate/pushState/replaceState + watcher de URL.
+// F5/primeira visita e coberta pela barra de boot inline no layout.
+function TopBar() {
+  const [pct, setPct] = useState(0); // 0..1
+  const [visible, setVisible] = useState(false);
+  const [session, setSession] = useState(0); // reinicia settle/watchdog por nav
+  const pendingNav = useRef(false);
+  const navTarget = useRef<string | null>(null);
   const startedAt = useRef(0);
-  const pendingNet = useRef(0); // fetch/XHR same-origin com body pendente
+  const pendingNet = useRef(0);
+  const pctRef = useRef(0);
+  const finishing = useRef(false);
 
-  const hide = () => {
-    pendingNav.current = false;
-    navTarget.current = null;
-    setLoading(false);
+  const setProgress = (v: number) => {
+    pctRef.current = v;
+    setPct(v);
   };
 
+  // Loop de animacao: enquanto carrega, avanca em direcao a 90%
+  // (deceleracao — comeca rapido, vai desacelerando). No finish,
+  // dispara pra 100% e some.
+  useEffect(() => {
+    if (!visible) return;
+    let raf = 0;
+    const tick = () => {
+      if (finishing.current) {
+        const next = pctRef.current + (1 - pctRef.current) * 0.18;
+        setProgress(next >= 0.995 ? 1 : next);
+        if (pctRef.current >= 0.995) {
+          // completa -> fade out -> desmonta
+          setTimeout(() => setVisible(false), 220);
+          return;
+        }
+      } else {
+        // trickle: avanca ~4% do que falta por frame (~60fps)
+        setProgress(pctRef.current + (0.9 - pctRef.current) * 0.035);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [visible]);
+
   const begin = (target?: string) => {
+    finishing.current = false;
     startedAt.current = Date.now();
     pendingNav.current = true;
     navTarget.current = target ?? null;
-    setLoading(true);
+    setProgress(0.08);
+    setVisible(true);
+    setSession((s) => s + 1);
+  };
+
+  const finish = () => {
+    if (!visible || finishing.current) return;
+    finishing.current = true;
+    pendingNav.current = false;
+    navTarget.current = null;
+  };
+
+  const hide = () => {
+    finishing.current = false;
+    pendingNav.current = false;
+    navTarget.current = null;
+    setVisible(false);
+    setProgress(0);
   };
 
   // Contador de rede same-origin COMPLETA: fetch() resolve nos
-  // headers, mas cliente pode ler o body por segundos (JSON grande,
-  // stream). Drenamos um clone do body — so libera quando o ultimo
-  // byte chega. XHR idem (loadend). Cross-origin (Chatwoot, GA, CDNs)
-  // nao segura a barra.
+  // headers, mas o body pode demorar — clonamos e drenamos. XHR
+  // idem. Cross-origin nao segura a barra.
   useEffect(() => {
     const isSame = (u: string) =>
       !u || u.startsWith("/") || u.startsWith(window.location.origin);
@@ -132,15 +170,11 @@ function ProgressBar() {
   }, []);
 
   useEffect(() => {
-    // Carregamento inicial (F5 / primeira visita / reload): trata como
-    // uma navegacao cujo alvo ja e a URL atual — o efeito de commit
-    // abaixo consome e so esconde quando a pagina assentar de verdade
-    // (DOM quieto + rede zerada + imagens/fontes prontas).
-    begin(window.location.pathname + window.location.search);
+    // SEM begin() na montagem: F5/primeira visita e coberta pela
+    // barra de boot inline do layout (some no window.load).
 
     const maybeStart = (e: Event) => {
       const me = e as MouseEvent;
-      // ctrl/cmd/shift/alt+click abre em nova aba — pagina atual nao navega
       if (me.metaKey || me.ctrlKey || me.shiftKey || me.altKey) return;
 
       let url: URL | null = null;
@@ -163,9 +197,6 @@ function ProgressBar() {
             f.getAttribute("action") || window.location.href,
             window.location.href,
           );
-          // inclui os campos do form — sem isso o alvo era so o
-          // action ("/") e forms que navegam via router.push com
-          // query (busca!) nao disparavam o inicio na hora
           const fd = new FormData(f);
           for (const [k, v] of fd.entries()) {
             if (typeof v === "string" && v) url.searchParams.set(k, v);
@@ -176,7 +207,6 @@ function ProgressBar() {
         }
       }
       if (!url || url.origin !== window.location.origin) return;
-      // mesma pagina (so hash ou nada muda): nao ha fetch de servidor
       if (
         url.pathname === window.location.pathname &&
         url.search === window.location.search
@@ -186,15 +216,11 @@ function ProgressBar() {
     };
     document.addEventListener("click", maybeStart);
     document.addEventListener("submit", maybeStart);
-    // voltar/avancar do navegador nao passa por click — a URL ja
-    // mudou quando popstate dispara, entao o alvo e a location atual
+
     const onPop = () =>
       begin(window.location.pathname + window.location.search);
     window.addEventListener("popstate", onPop);
 
-    // router.push()/replaceState() programatico (botoes, auth, etc)
-    // passa por history — cobre TODA navegacao client-side. Pula
-    // mudanca so de hash/mesma URL (nao ha fetch de servidor).
     const wrap = (fn: History["pushState"]) =>
       function (this: History, ...a: Parameters<History["pushState"]>) {
         try {
@@ -215,11 +241,9 @@ function ProgressBar() {
     history.pushState = wrap(origPush) as History["pushState"];
     history.replaceState = wrap(origReplace) as History["replaceState"];
 
-    // Rede de seguranca final: watcher de URL a cada 200ms. Pega
-    // QUALQUER troca de tela que escape dos listeners acima —
-    // router.push por caminhos internos do Next, location.assign,
-    // submits preventDefault (busca!), redirects. Se a URL mudou e
-    // nao ha nav pendente, comeca a contagem na hora.
+    // Rede de seguranca: watcher de URL a cada 200ms pega qualquer
+    // troca de tela que escape dos listeners (router.push interno,
+    // location.assign, redirects).
     let lastUrl = window.location.pathname + window.location.search;
     const urlIv = setInterval(() => {
       const cur = window.location.pathname + window.location.search;
@@ -228,9 +252,6 @@ function ProgressBar() {
       if (!pendingNav.current) {
         begin(cur);
       } else if (navTarget.current && navTarget.current !== cur) {
-        // redirect ou nav nao prevista: reponta o alvo para a URL
-        // real, senao o commit nunca casa e a barra fica ate o
-        // failsafe
         navTarget.current = cur;
       }
     }, 200);
@@ -246,21 +267,16 @@ function ProgressBar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Commit da navegacao + assentamento — dirigido por `loading`,
-  // NAO pelos hooks do Next: a URL real e a fonte da verdade.
-  // Se o alvo estimado (clique/form) nao bater com a URL final em
-  // ~3s, adota a URL real — alvo errado nunca trava a barra.
+  // Assentamento da navegacao: DOM quieto ~500ms + rede zerada,
+  // sustentado ~800ms. Sem espera de imagem — e so uma barra.
   useEffect(() => {
-    if (!loading) return;
+    if (!visible || finishing.current) return;
 
     let matched = false;
-    let matchedAt = 0;
     let lastMut = Date.now();
     const obs = new MutationObserver(() => {
       lastMut = Date.now();
     });
-    // documentElement em vez de body: durante a navegacao o router
-    // pode trocar o body.
     obs.observe(document.documentElement, {
       childList: true,
       subtree: true,
@@ -270,38 +286,17 @@ function ProgressBar() {
     const t0 = Date.now();
     let readySince = 0;
 
-    const contentReady = (imgGraceOver: boolean) => {
-      // TODAS as imagens do conteudo tem que estar prontas — nao so as
-      // de <main>/<article> (variava por pagina e a barra sumia com
-      // imagem ainda carregando). Excecoes:
-      //  - header/nav/footer (logo, icones — nao sao "conteudo")
-      //  - lazy abaixo da dobra: so comeca a carregar quando o usuario
-      //    rola — esperar por ela travaria a barra em toda listagem.
-      //  - imagem remota travada: passada a graca de 5s, nao bloqueia
-      //    mais (CDN do ML/Amazon as vezes pendura a conexao).
-      if (!imgGraceOver) {
-        const vh = window.innerHeight;
-        const imgs = document.querySelectorAll("img");
-        for (const im of imgs) {
-          const el = im as HTMLImageElement;
-          if (el.closest("header, nav, footer")) continue;
-          if (el.complete) continue;
-          const rect = el.getBoundingClientRect();
-          const belowFold = el.loading === "lazy" && rect.top > vh + 200;
-          if (!belowFold) return false;
-        }
-      }
-      // fontes web (proxima-nova etc) tambem fazem a pagina "piscar"
-      // depois que a barra some
-      return document.fonts.status === "loaded";
-    };
-
     const iv = setInterval(() => {
-      const elapsed = Date.now() - t0;
-      if (elapsed > 10_000) {
+      if (finishing.current) {
         clearInterval(iv);
         obs.disconnect();
-        hide();
+        return;
+      }
+      const elapsed = Date.now() - t0;
+      if (elapsed > 8_000) {
+        clearInterval(iv);
+        obs.disconnect();
+        finish(); // failsafe: completa e some
         return;
       }
       const cur = window.location.pathname + window.location.search;
@@ -313,31 +308,25 @@ function ProgressBar() {
           waitMs > 3000
         ) {
           matched = true;
-          matchedAt = Date.now();
           pendingNav.current = false;
           navTarget.current = null;
-          lastMut = Date.now(); // DOM quieto conta a partir do commit
+          lastMut = Date.now();
         } else {
-          return; // URL ainda nao commitou no alvo
+          return;
         }
       }
-      if (Date.now() - startedAt.current < 500) return;
+      if (Date.now() - startedAt.current < 400) return;
       const domQuiet = Date.now() - lastMut > 500;
-      const imgGraceOver = Date.now() - matchedAt > 5_000;
-      const allReady =
-        domQuiet && pendingNet.current === 0 && contentReady(imgGraceOver);
+      const allReady = domQuiet && pendingNet.current === 0;
       if (!allReady) {
-        readySince = 0; // estragou — recomeca a contagem de prontidao
+        readySince = 0;
         return;
       }
-      // So esconde depois de ~800ms de prontidao SUSTENTADA: o stream
-      // SSR entrega chunks em rajadas — um vale isolado de "tudo
-      // pronto" entre dois chunks nao e suficiente.
       if (!readySince) readySince = Date.now();
       if (Date.now() - readySince > 800) {
         clearInterval(iv);
         obs.disconnect();
-        hide();
+        finish();
       }
     }, 300);
 
@@ -346,46 +335,43 @@ function ProgressBar() {
       obs.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
+  }, [visible, session]);
 
-  // trava de seguranca: nunca fica presa se a navegacao abortar
+  // trava de seguranca final
   useEffect(() => {
-    if (!loading) return;
-    const t = setTimeout(() => {
-      hide();
-    }, 15_000);
+    if (!visible) return;
+    const t = setTimeout(hide, 12_000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
+  }, [visible, session]);
 
-  if (!loading) return null;
+  if (!visible) return null;
   return (
     <div
-      role="status"
+      role="progressbar"
       aria-label="Carregando página"
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-zinc-950/55 backdrop-blur-[3px] animate-[nav-fade-in_.18s_ease-out]"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[210] h-[3px]"
     >
-      <style>{`
-        @keyframes nav-fade-in{from{opacity:0}to{opacity:1}}
-        @keyframes nav-spin{to{transform:rotate(360deg)}}
-      `}</style>
-      <div className="flex flex-col items-center gap-4">
-        <div
-          className="h-12 w-12 rounded-full border-[3px] border-emerald-400/25 border-t-emerald-400"
-          style={{ animation: "nav-spin .8s linear infinite" }}
-        />
-        <p className="text-sm font-semibold text-white/90">
-          {pathname.startsWith("/admin") ? "Carregando…" : "Carregando ofertas…"}
-        </p>
-      </div>
+      {/* trilho */}
+      <div className="absolute inset-0 bg-emerald-500/15" />
+      {/* preenchimento com brilho */}
+      <div
+        className="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_10px_rgba(52,211,153,.8)] transition-[width] duration-150 ease-out"
+        style={{ width: `${pct * 100}%` }}
+      />
+      {/* cabeça brilhante na ponta */}
+      <div
+        className="absolute top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,1)] transition-[left] duration-150 ease-out"
+        style={{ left: `calc(${pct * 100}% - 4px)` }}
+      />
     </div>
   );
 }
 
-export default function NavProgress() {
+export default function TopProgress() {
   return (
     <Suspense fallback={null}>
-      <ProgressBar />
+      <TopBar />
     </Suspense>
   );
 }
