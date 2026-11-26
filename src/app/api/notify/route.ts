@@ -45,6 +45,13 @@ export async function POST(req: Request) {
           create: { email, query: q },
           update: {},
         });
+        // Tambem entra na lista de assinantes — quem deixou email
+        // pra "achar produto" quer receber ofertas, ponto.
+        await prisma.subscriber.upsert({
+          where: { email },
+          create: { email },
+          update: {},
+        });
         // Ja dispara scrape direcionado (ML+Amazon) na hora — os
         // produtos entram no catalogo em ~10-20min e o job diario
         // manda o email. Cap diario anti-abuso dentro do helper.
