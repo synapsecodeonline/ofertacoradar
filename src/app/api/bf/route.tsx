@@ -91,8 +91,11 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const fixedId = url.searchParams.get("product");
   const headline = url.searchParams.get("title");
-  const isStory = url.searchParams.get("size") === "story";
-  const H = isStory ? 1920 : 1350;
+  const sizeParam = url.searchParams.get("size");
+  const isStory = sizeParam === "story";
+  const isSquare = sizeParam === "square";
+  const H = isStory ? 1920 : isSquare ? 1080 : 1350;
+  const compact = isSquare; // quadrado (1080): layout mais apertado
 
   // headline aceita \n (ou %0A na URL) pra quebrar em ate 3 linhas;
   // fonte encolhe conforme o tamanho total do texto
@@ -103,7 +106,9 @@ export async function GET(req: Request) {
   const hLen = headlineLines.join("").length;
   const hSize = isStory
     ? hLen > 90 ? 52 : hLen > 60 ? 62 : 74
-    : hLen > 90 ? 40 : hLen > 60 ? 48 : hLen > 35 ? 56 : 64;
+    : compact
+      ? hLen > 90 ? 34 : hLen > 60 ? 42 : hLen > 35 ? 48 : 54
+      : hLen > 90 ? 40 : hLen > 60 ? 48 : hLen > 35 ? 56 : 64;
 
   const product = fixedId
     ? await prisma.product.findUnique({
@@ -126,6 +131,7 @@ export async function GET(req: Request) {
         },
       });
 
+  const IMG = compact ? 190 : 300;
   const imgUri = product?.imageUrl ? await imageToDataUri(product.imageUrl) : null;
   const fonts = await getFont().catch(() => null);
   const host = new URL(siteUrl()).host;
@@ -166,14 +172,14 @@ export async function GET(req: Request) {
         <div
           style={{
             display: "flex",
-            marginTop: isStory ? 120 : 72,
+            marginTop: isStory ? 120 : compact ? 44 : 72,
             alignSelf: "center",
             background: "#FFD60A",
             color: "#000000",
-            fontSize: isStory ? 54 : 44,
+            fontSize: isStory ? 54 : compact ? 36 : 44,
             fontWeight: 900,
             letterSpacing: 6,
-            padding: "18px 48px",
+            padding: compact ? "10px 34px" : "18px 48px",
             borderRadius: 16,
             boxShadow: "0 12px 40px rgba(255,214,10,0.35)",
           }}
@@ -187,8 +193,8 @@ export async function GET(req: Request) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            marginTop: isStory ? 100 : 56,
-            padding: isStory ? "0 90px" : "0 80px",
+            marginTop: isStory ? 100 : compact ? 34 : 56,
+            padding: isStory ? "0 90px" : compact ? "0 56px" : "0 80px",
             textAlign: "center",
           }}
         >
@@ -217,8 +223,8 @@ export async function GET(req: Request) {
           </div>
           <div
             style={{
-              marginTop: isStory ? 40 : 28,
-              fontSize: isStory ? 38 : 30,
+              marginTop: isStory ? 40 : compact ? 18 : 28,
+              fontSize: isStory ? 38 : compact ? 24 : 30,
               fontWeight: 700,
               color: "#FFD60A",
             }}
@@ -232,12 +238,12 @@ export async function GET(req: Request) {
           <div
             style={{
               display: "flex",
-              marginTop: isStory ? 90 : 56,
-              marginLeft: isStory ? 90 : 80,
-              marginRight: isStory ? 90 : 80,
+              marginTop: isStory ? 90 : compact ? 30 : 56,
+              marginLeft: isStory ? 90 : compact ? 56 : 80,
+              marginRight: isStory ? 90 : compact ? 56 : 80,
               background: "#ffffff",
               borderRadius: 28,
-              padding: 36,
+              padding: compact ? 22 : 36,
               alignItems: "center",
               boxShadow: "0 24px 80px rgba(0,0,0,0.6)",
             }}
@@ -246,8 +252,8 @@ export async function GET(req: Request) {
               <div
                 style={{
                   display: "flex",
-                  width: 300,
-                  height: 300,
+                  width: IMG,
+                  height: IMG,
                   borderRadius: 20,
                   overflow: "hidden",
                   background: "#f4f4f5",
@@ -259,9 +265,9 @@ export async function GET(req: Request) {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={imgUri}
-                  width={300}
-                  height={300}
-                  style={{ objectFit: "contain", width: 300, height: 300 }}
+                  width={IMG}
+                  height={IMG}
+                  style={{ objectFit: "contain", width: IMG, height: IMG }}
                 />
               </div>
             )}
@@ -269,7 +275,7 @@ export async function GET(req: Request) {
               style={{
                 display: "flex",
                 flexDirection: "column",
-                marginLeft: imgUri ? 36 : 0,
+                marginLeft: imgUri ? (compact ? 22 : 36) : 0,
                 flex: 1,
                 minWidth: 0,
               }}
@@ -278,7 +284,7 @@ export async function GET(req: Request) {
                 <div
                   key={i}
                   style={{
-                    fontSize: 34,
+                    fontSize: compact ? 26 : 34,
                     fontWeight: 800,
                     color: "#111111",
                     lineHeight: 1.2,
@@ -288,11 +294,11 @@ export async function GET(req: Request) {
                   {l}
                 </div>
               ))}
-              <div style={{ display: "flex", alignItems: "baseline", marginTop: 20 }}>
+              <div style={{ display: "flex", alignItems: "baseline", marginTop: compact ? 12 : 20 }}>
                 {product.oldPrice && product.oldPrice > (product.price ?? 0) && (
                   <div
                     style={{
-                      fontSize: 28,
+                      fontSize: compact ? 21 : 28,
                       fontWeight: 700,
                       color: "#9ca3af",
                       textDecoration: "line-through",
@@ -302,17 +308,17 @@ export async function GET(req: Request) {
                     {formatPrice(product.oldPrice, product.currency)}
                   </div>
                 )}
-                <div style={{ fontSize: 52, fontWeight: 900, color: "#059669" }}>
+                <div style={{ fontSize: compact ? 38 : 52, fontWeight: 900, color: "#059669" }}>
                   {formatPrice(product.price, product.currency)}
                 </div>
               </div>
-              <div style={{ display: "flex", marginTop: 16, alignItems: "center" }}>
+              <div style={{ display: "flex", marginTop: compact ? 10 : 16, alignItems: "center" }}>
                 {discount != null && (
                   <div
                     style={{
                       background: "#FFD60A",
                       color: "#000",
-                      fontSize: 26,
+                      fontSize: compact ? 20 : 26,
                       fontWeight: 900,
                       padding: "8px 20px",
                       borderRadius: 12,
@@ -322,7 +328,7 @@ export async function GET(req: Request) {
                     {`-${discount}%`}
                   </div>
                 )}
-                <div style={{ fontSize: 24, fontWeight: 700, color: "#6b7280" }}>
+                <div style={{ fontSize: compact ? 19 : 24, fontWeight: 700, color: "#6b7280" }}>
                   {product.merchant}
                 </div>
               </div>
@@ -339,20 +345,20 @@ export async function GET(req: Request) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            paddingBottom: isStory ? 110 : 72,
+            paddingBottom: isStory ? 110 : compact ? 40 : 72,
           }}
         >
-          <div style={{ fontSize: isStory ? 52 : 40, fontWeight: 900, color: "#ffffff" }}>
+          <div style={{ fontSize: isStory ? 52 : compact ? 32 : 40, fontWeight: 900, color: "#ffffff" }}>
             {SITE_NAME}
           </div>
           <div
             style={{
-              marginTop: 16,
-              fontSize: isStory ? 38 : 30,
+              marginTop: compact ? 8 : 16,
+              fontSize: isStory ? 38 : compact ? 24 : 30,
               fontWeight: 800,
               color: "#FFD60A",
               background: "rgba(255,214,10,0.12)",
-              padding: "14px 40px",
+              padding: compact ? "8px 26px" : "14px 40px",
               borderRadius: 14,
             }}
           >
@@ -360,8 +366,8 @@ export async function GET(req: Request) {
           </div>
           <div
             style={{
-              marginTop: 22,
-              fontSize: isStory ? 30 : 24,
+              marginTop: compact ? 10 : 22,
+              fontSize: isStory ? 30 : compact ? 19 : 24,
               fontWeight: 600,
               color: "#a1a1aa",
             }}
