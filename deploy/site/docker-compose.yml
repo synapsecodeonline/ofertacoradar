@@ -22,6 +22,9 @@ services:
     env_file: ../../.env
     environment:
       - NODE_ENV=production
+      # cap do heap V8 — evita crescimento gradual do Node em container
+      # longevo (RSS estabiliza ~300-400MB em vez de subir sem teto)
+      - NODE_OPTIONS=--max-old-space-size=512
       # .env aponta 127.0.0.1 (scripts no host); dentro do container o
       # Postgres local e alcancado pelo alias pg-site na rede dedicada.
       - DATABASE_URL=postgresql://ofertacorador:Of3rt4Radar!Local@pg-site:5432/ofertacorador
