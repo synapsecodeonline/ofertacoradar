@@ -11,11 +11,13 @@ import { usePathname } from "next/navigation";
 //   - todas as imagens do conteudo completas (lazy abaixo da dobra
 //     nao conta — so carrega ao rolar)
 //   - fontes web carregadas
-// E tudo isso sustentado por ~1.5s seguidos — um "vale" entre chunks
+// E tudo isso sustentado por ~1s seguido — um "vale" entre chunks
 // nao engana. Nao da pra medir o fetch do RSC de forma confiavel
 // (o router nao passa por window.fetch de jeito observavel), entao
 // a fonte da verdade e o DOM: enquanto o stream entrega, o DOM muda.
-// Failsafe de 20s + watchdog de 25s: nunca fica preso.
+// Imagens de CDN remota (ML/Amazon) que travam nao podem segurar a
+// barra: depois de 5s de commit a checagem de imagens e abandonada.
+// Failsafe de 10s + watchdog de 15s: nunca fica preso.
 function ProgressBar() {
   const pathname = usePathname();
   const [loading, setLoading] = useState(false);
@@ -268,22 +270,26 @@ function ProgressBar() {
     const t0 = Date.now();
     let readySince = 0;
 
-    const contentReady = () => {
+    const contentReady = (imgGraceOver: boolean) => {
       // TODAS as imagens do conteudo tem que estar prontas — nao so as
       // de <main>/<article> (variava por pagina e a barra sumia com
       // imagem ainda carregando). Excecoes:
       //  - header/nav/footer (logo, icones — nao sao "conteudo")
       //  - lazy abaixo da dobra: so comeca a carregar quando o usuario
       //    rola — esperar por ela travaria a barra em toda listagem.
-      const vh = window.innerHeight;
-      const imgs = document.querySelectorAll("img");
-      for (const im of imgs) {
-        const el = im as HTMLImageElement;
-        if (el.closest("header, nav, footer")) continue;
-        if (el.complete) continue;
-        const rect = el.getBoundingClientRect();
-        const belowFold = el.loading === "lazy" && rect.top > vh + 200;
-        if (!belowFold) return false;
+      //  - imagem remota travada: passada a graca de 5s, nao bloqueia
+      //    mais (CDN do ML/Amazon as vezes pendura a conexao).
+      if (!imgGraceOver) {
+        const vh = window.innerHeight;
+        const imgs = document.querySelectorAll("img");
+        for (const im of imgs) {
+          const el = im as HTMLImageElement;
+          if (el.closest("header, nav, footer")) continue;
+          if (el.complete) continue;
+          const rect = el.getBoundingClientRect();
+          const belowFold = el.loading === "lazy" && rect.top > vh + 200;
+          if (!belowFold) return false;
+        }
       }
       // fontes web (proxima-nova etc) tambem fazem a pagina "piscar"
       // depois que a barra some
@@ -292,7 +298,7 @@ function ProgressBar() {
 
     const iv = setInterval(() => {
       const elapsed = Date.now() - t0;
-      if (elapsed > 20_000) {
+      if (elapsed > 10_000) {
         clearInterval(iv);
         obs.disconnect();
         hide();
@@ -315,18 +321,20 @@ function ProgressBar() {
           return; // URL ainda nao commitou no alvo
         }
       }
-      if (Date.now() - startedAt.current < 700) return;
-      const domQuiet = Date.now() - lastMut > 700;
-      const allReady = domQuiet && pendingNet.current === 0 && contentReady();
+      if (Date.now() - startedAt.current < 500) return;
+      const domQuiet = Date.now() - lastMut > 500;
+      const imgGraceOver = Date.now() - matchedAt > 5_000;
+      const allReady =
+        domQuiet && pendingNet.current === 0 && contentReady(imgGraceOver);
       if (!allReady) {
         readySince = 0; // estragou — recomeca a contagem de prontidao
         return;
       }
-      // So esconde depois de ~1s de prontidao SUSTENTADA: o stream
+      // So esconde depois de ~800ms de prontidao SUSTENTADA: o stream
       // SSR entrega chunks em rajadas — um vale isolado de "tudo
       // pronto" entre dois chunks nao e suficiente.
       if (!readySince) readySince = Date.now();
-      if (Date.now() - readySince > 1000) {
+      if (Date.now() - readySince > 800) {
         clearInterval(iv);
         obs.disconnect();
         hide();
@@ -345,7 +353,7 @@ function ProgressBar() {
     if (!loading) return;
     const t = setTimeout(() => {
       hide();
-    }, 25_000);
+    }, 15_000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
