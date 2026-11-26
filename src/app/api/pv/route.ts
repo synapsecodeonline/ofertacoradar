@@ -51,6 +51,11 @@ export async function POST(req: Request) {
       return Response.json({ ok: true });
     }
 
+    // dispositivo opt-out (cookie stats_off, setado via /api/stats-off)
+    if (req.headers.get("cookie")?.includes("stats_off=1")) {
+      return Response.json({ ok: true });
+    }
+
     // bots/crawlers nao sao visitas reais
     if (isBot(req.headers.get("user-agent"))) {
       return Response.json({ ok: true });

@@ -41,6 +41,8 @@ export async function GET(
   after(async () => {
     const userAgent = request.headers.get("user-agent");
     if (isBot(userAgent)) return;
+    // dispositivo opt-out (/api/stats-off) — nao conta clique nem evento
+    if (request.cookies.get("stats_off")?.value === "1") return;
     try {
       // client montado com os cookies da request — funciona dentro de
       // after(), onde next/headers nao tem escopo

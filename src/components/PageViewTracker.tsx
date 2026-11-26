@@ -22,6 +22,8 @@ export default function PageViewTracker() {
 
   useEffect(() => {
     if (!pathname || pathname === last.current) return;
+    // dispositivo opt-out (/api/stats-off)
+    if (document.cookie.includes("stats_off=1")) return;
     // ignora rotas de API/assets (nao devem renderizar o layout anyway)
     if (pathname.startsWith("/api/")) return;
     last.current = pathname;
