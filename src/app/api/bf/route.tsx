@@ -264,6 +264,7 @@ export async function GET(req: Request) {
           <div
             style={{
               display: "flex",
+              flexDirection: "column",
               marginTop: isStory ? 110 : compact ? 36 : 48,
               marginLeft: isStory ? 90 : compact ? 56 : 80,
               marginRight: isStory ? 90 : compact ? 56 : 80,
