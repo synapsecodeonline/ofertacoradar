@@ -5,6 +5,20 @@ import { getTrackedUrl } from "@/lib/shortener";
 import { isBot } from "@/lib/bots";
 import { siteUrl } from "@/lib/site";
 
+// Slug bonito p/ URL de produto ML (/{slug}/p/MLB{id}) — o ML
+// resolve pelo /p/ID, o slug e cosmetico. Minusculo, sem acento,
+// espacos -> hifen.
+function mlSlug(title: string): string {
+  return title
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120)
+    .replace(/-+$/g, "");
+}
+
 export async function GET(
   request: NextRequest,
   ctx: RouteContext<"/ir/[id]">,
@@ -107,16 +121,25 @@ export async function GET(
   });
 
   // Mercado Livre: programa de afiliados proprio (independente da Lomadee).
-  // Com ML_AFFILIATE_TOOL/WORD configurados, manda para a pagina de catalogo
-  // /p/MLB{id} com matt_tool/matt_word — a commissionacao fica no ML.
+  // Com ML_AFFILIATE_TOOL configurado, monta a URL no padrao oficial do
+  // painel de afiliados do ML: /{slug}/p/{catalogId}?matt_tool_id=...&
+  // matt_event_ts&matt_d2id&matt_tracing_id&tracking_id — os params de
+  // tracking sao UUIDs/timestamp gerados por clique, como o ML emite.
+  // matt_tool/matt_word legados vao junto como hedge (ML ignora extras).
   if (product.externalId?.startsWith("ml:")) {
-    const tool = process.env.ML_AFFILIATE_TOOL;
+    const toolId = process.env.ML_AFFILIATE_TOOL;
     const catalogId = product.externalId.slice(3);
-    if (tool && catalogId) {
+    if (toolId && catalogId) {
+      const slug = mlSlug(product.title ?? "");
       const target = new URL(
-        `https://www.mercadolivre.com.br/p/${catalogId}`,
+        `https://www.mercadolivre.com.br${slug ? `/${slug}` : ""}/p/${catalogId}`,
       );
-      target.searchParams.set("matt_tool", tool);
+      target.searchParams.set("matt_tool_id", toolId);
+      target.searchParams.set("matt_event_ts", String(Date.now()));
+      target.searchParams.set("matt_d2id", crypto.randomUUID());
+      target.searchParams.set("matt_tracing_id", crypto.randomUUID());
+      target.searchParams.set("tracking_id", crypto.randomUUID());
+      target.searchParams.set("matt_tool", toolId);
       const word = process.env.ML_AFFILIATE_WORD;
       if (word) target.searchParams.set("matt_word", word);
       const source = request.nextUrl.searchParams.get("src");

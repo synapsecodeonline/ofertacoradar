@@ -6,8 +6,8 @@
 // O que da pra garantir automaticamente:
 //   - envs de comissao presentes e bem formadas
 //   - todo produto ativo tem o mecanismo de comissao correto
-//   - a URL final responde e MANTEM matt_tool/matt_word (ML) ou
-//     tag/linkCode (Amazon) apos os redirects da loja
+//   - a URL final responde e MANTEM matt_tool_id/matt_tool (ML) ou
+//     matt_tool_id/matt_tool (ML) ou tag/linkCode (Amazon) apos os redirects da loja
 // O que NAO da (so o painel da loja confirma): se a conta segue ativa
 // e se a compra gera credito de verdade.
 
@@ -31,6 +31,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function mlTarget(externalId: string) {
   const catalogId = externalId.slice(3);
   const u = new URL(`https://www.mercadolivre.com.br/p/${catalogId}`);
+  u.searchParams.set("matt_tool_id", ML_TOOL);
+  u.searchParams.set("matt_event_ts", String(Date.now()));
+  u.searchParams.set("matt_d2id", crypto.randomUUID());
+  u.searchParams.set("matt_tracing_id", crypto.randomUUID());
+  u.searchParams.set("tracking_id", crypto.randomUUID());
   u.searchParams.set("matt_tool", ML_TOOL);
   if (ML_WORD) u.searchParams.set("matt_word", ML_WORD);
   return u;
@@ -46,7 +51,7 @@ function amzTarget(affiliateUrl: string | null, url: string) {
 
 // Caminha os redirects manualmente e ve se os parametros de comissao
 // sobrevivem ate o fim. ML bloqueia datacenter com account-verification
-// — nesse caso o que importa e o `go=` preservando matt_tool/matt_word
+// — nesse caso o que importa e o `go=` preservando matt_tool_id/matt_tool
 // (apos a verificacao o ML restaura a URL com os params = comissao OK).
 async function checkChain(u: URL, mustHave: string[]) {
   let url = u.href;
@@ -136,7 +141,7 @@ async function main() {
   const mlFails: string[] = [];
   for (const p of pick(mlSample, SAMPLE)) {
     const u = mlTarget(p.externalId!);
-    const r = await checkChain(u, ["matt_tool=", "matt_word="]);
+    const r = await checkChain(u, ["matt_tool_id=", "matt_tool="]);
     await sleep(800);
     if (!r.ok) mlFails.push(`${p.externalId} → ${r.status} ${r.erro ?? r.final}`);
   }
