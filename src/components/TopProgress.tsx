@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Barra de progresso no TOPO (estilo YouTube): aparece em qualquer
 // navegacao interna (clique, form GET, voltar/avancar, router.push)
@@ -369,9 +369,5 @@ function TopBar() {
 }
 
 export default function TopProgress() {
-  return (
-    <Suspense fallback={null}>
-      <TopBar />
-    </Suspense>
-  );
+  return <TopBar />;
 }

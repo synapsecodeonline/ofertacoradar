@@ -2,7 +2,8 @@
 // (localStorage) — sem login, outro dispositivo pede email de novo.
 // Cada entrada: { term, email, at }. TTL de 24h: passado isso o
 // scrape ja rodou (ou desistiu) e a entrada expira sozinha.
-// O PendingAlertsGuard usa a lista para o aviso de saida.
+// O AlertSignup usa para dedup ("ja na fila") e o SearchBar limpa
+// o termo quando o produto aparece no catalogo.
 
 export type SearchAlertEntry = { term: string; email: string; at: string };
 
@@ -52,10 +53,6 @@ export function saveAlert(term: string, email: string) {
 export function removeAlert(term: string) {
   const t = norm(term);
   write(read().filter((e) => e.term !== t));
-}
-
-export function listAlerts(): SearchAlertEntry[] {
-  return read();
 }
 
 const EMAIL_KEY = "alerta-email-ultimo";

@@ -100,7 +100,7 @@ export default function AlertSignup({
   return (
     <div className="space-y-1.5">
       <p className="text-xs font-bold text-zinc-700 dark:text-zinc-200">
-        Não achamos “{query}” — quer que a gente procure nas lojas?
+        Não achamos “{query}” no nosso catálogo.
       </p>
       {useSaved && lastEmail ? (
         <div className="space-y-1.5">
@@ -118,7 +118,7 @@ export default function AlertSignup({
               disabled={state === "loading"}
               className="flex-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
             >
-              {state === "loading" ? "..." : "Cadastrar"}
+              {state === "loading" ? "..." : "Achar produto"}
             </button>
             <button
               type="button"
@@ -157,7 +157,7 @@ export default function AlertSignup({
             disabled={state === "loading"}
             className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
           >
-            {state === "loading" ? "..." : "Cadastrar"}
+            {state === "loading" ? "..." : "Achar produto"}
           </button>
         </div>
       )}

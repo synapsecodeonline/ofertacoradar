@@ -90,9 +90,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   No navegador: `src/lib/alerts-client.ts` (localStorage `alertas-busca`,
   TTL 24h) guarda os termos cadastrados — mesmo termo não pede email de
   novo, termo novo reutiliza o último email (`alerta-email-ultimo`), e o
-  `PendingAlertsGuard` (root layout) avisa na saída (beforeunload +
-  modal em navegação interna) enquanto houver pendência; `removeAlert`
-  no autocomplete limpa o termo quando o produto aparece no catálogo.
+  `removeAlert` no autocomplete limpa o termo quando o produto aparece
+  no catálogo. SEM aviso de saída (modal/beforeunload foram descartados —
+  browser não permite UI custom em beforeunload).
 - Scrape Amazon roda em **Docker** (`deploy/amazon/`, imagem `mcr.microsoft.com/playwright` + repo montado): cron `amz-cron.sh` chama `docker compose run --rm scrape` com fallback local se Docker estiver off. Precisa de IP residencial (Amazon bloqueia datacenter) e sessão em `~/.config/ofertacoradar/amz-state.json` (montada no container). Profile `scrape` — não sobe com `up -d`.
 - **Site self-hosted local** (`deploy/site/`): Next.js `output: standalone` em Docker (`ofertacoradar-site`), container `site-web` na rede `chatwoot_default`, sem porta publicada — acesso só via tunnel. Subir/rebuild: `docker compose --env-file .env -f deploy/site/docker-compose.yml up -d --build` (o `--env-file` alimenta os build args `NEXT_PUBLIC_*`). Vercel pausou a conta free (Fluid CPU 192%) — se voltar pro Pro, é só apontar o DNS de volta (registros A/CNAME na Cloudflare) e remover as rotas do tunnel.
 - **Chatwoot self-hosted local** (`deploy/chatwoot/`, WSL2 + Docker Desktop): compose com `chatwoot/chatwoot:v4.17.1-ce`, **`pgvector/pgvector:pg16`** (obrigatório — schema usa extensão `vector`), redis:7-alpine, caddy. `.env` local (não commitar — tem segredos). Subir: `docker compose up -d`; migrations: `docker compose exec rails bundle exec rails db:chatwoot_prepare`. Exposição pública via container `chatwoot-tunnel` (cloudflared) com **túnel nomeado** `chat.ofertacoradar.com.br` → `rails:3000` **e `ofertacoradar.com.br`/`www` → `site-web:3000`** (o site Next.js também sai por esse túnel — container `site-web` na rede `chatwoot_default`, sem porta publicada); credenciais em `deploy/chatwoot/cloudflared/` (gitignored). DNS na Cloudflare — registros do site "DNS only" (proxy OFF). O túnel serve `chat.` → rails e `ofertacoradar.com.br`/`www` → site-web (ver `cloudflared/config.yml`).
