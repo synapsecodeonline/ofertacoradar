@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/db";
 import { isBot } from "@/lib/bots";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
+import { maybeQueueAlertScrape } from "@/lib/alert-scrape";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +45,10 @@ export async function POST(req: Request) {
           create: { email, query: q },
           update: {},
         });
+        // Ja dispara scrape direcionado (ML+Amazon) na hora — os
+        // produtos entram no catalogo em ~10-20min e o job diario
+        // manda o email. Cap diario anti-abuso dentro do helper.
+        after(() => maybeQueueAlertScrape(q));
         return Response.json({ ok: true });
       }
       if (productId) {

@@ -645,7 +645,28 @@ export async function HomeExperience({
               : `Nenhum item encontrado com esses filtros. Tente outra busca ou volte mais tarde — o catálogo é atualizado diariamente.`}
           </p>
           {!isCouponTab && query.trim().length >= 2 && (
-            <NotifySearchForm query={query.trim()} />
+            <>
+              <NotifySearchForm query={query.trim()} />
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  Ou busque direto na loja:
+                </span>
+                <a
+                  href={`/ir/busca?q=${encodeURIComponent(query.trim())}&loja=amazon`}
+                  rel="sponsored noopener"
+                  className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-bold text-zinc-700 shadow-sm transition-colors hover:border-amber-400 hover:text-amber-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-amber-400"
+                >
+                  Amazon
+                </a>
+                <a
+                  href={`/ir/busca?q=${encodeURIComponent(query.trim())}&loja=ml`}
+                  rel="sponsored noopener"
+                  className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-bold text-zinc-700 shadow-sm transition-colors hover:border-sky-400 hover:text-sky-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-sky-400"
+                >
+                  Mercado Livre
+                </a>
+              </div>
+            </>
           )}
         </div>
       ) : (
