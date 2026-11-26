@@ -9,7 +9,6 @@ import HashLink from "@/components/HashLink";
 import AuthButton from "@/components/AuthButton";
 import PageViewTracker from "@/components/PageViewTracker";
 import ChatwootWidget from "@/components/ChatwootWidget";
-import ChatwootProductSync from "@/components/ChatwootProductSync";
 import DbStatusBanner from "@/components/DbStatusBanner";
 import TopProgress from "@/components/TopProgress";
 import SkipLink from "@/components/SkipLink";
@@ -239,7 +238,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </footer>
         <PageViewTracker />
         <ChatwootWidget />
-        <ChatwootProductSync />
         <TopProgress />
       </body>
     </html>
