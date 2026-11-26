@@ -4,10 +4,14 @@ import { setGmcExcludedIds } from "../src/lib/gmc-exclude";
 import { mapLimit } from "../src/lib/linkcheck";
 
 // Varredura das imagens do feed Google Merchant Center:
-// marca produtos cuja imagem esta morta (fetch falha/nao e imagem)
-// ou monocromatica de baixa diversidade de cor (reprovacao do GMC
-// "a imagem usa uma unica cor"). Os IDs vao para ScriptState
-// "gmc-feed-exclude" e o feed /feed/google.xml os filtra.
+// marca produtos cuja imagem esta morta (404/nao e imagem) ou
+// monocromatica (reprovacao GMC "a imagem usa uma unica cor").
+// IDs vao para ScriptState "gmc-feed-exclude" e o feed
+// /feed/google.xml os filtra.
+//
+// So flaga o que tem certeza: timeouts/5xx/excecoes de rede sao
+// transitorios e NAO excluem (melhor manter no feed do que tirar
+// produto bom por causa de CDN instavel).
 //
 // Uso: SAMPLE=300 npx tsx --env-file=.env scripts/gmc-img-scan.ts
 //      npx tsx --env-file=.env scripts/gmc-img-scan.ts   (catalogo todo)
@@ -18,11 +22,13 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
-// monocromatico: imagem quase chapada — pouquíssimas cores distintas
-// ou um bin de cor dominando >90% dos pixels (calibrado na amostra:
-// fotos normais ficam em bins 300-900 / top 0.15-0.8)
+// monocromatico: diversity baixissima de cor — bins < 40 (menos de
+// 40 cores quantizadas em grade 64x64 = swatch/flat) OU satShare
+// < 0.4% (fracao de pixels com spread RGB > 60 ~ imagem sem cor
+// real, ex: foto 100% cinza). Calibrado em amostra: fotos normais
+// tem bins 100-900 e satShare > 1%.
+const MIN_SAT_PX = 0.004;
 const MIN_BINS = 40;
-const MAX_TOP_SHARE = 0.9;
 
 async function fetchOnce(url: string) {
   const r = await fetch(url, {
@@ -30,32 +36,41 @@ async function fetchOnce(url: string) {
     redirect: "follow",
     signal: AbortSignal.timeout(TIMEOUT),
   });
-  if (!r.ok) return { buf: null as Buffer | null, why: `http${r.status}` };
+  if (!r.ok) {
+    const dead = r.status === 404 || r.status === 410;
+    return { buf: null as Buffer | null, why: `http${r.status}`, definitive: dead };
+  }
   const ct = (r.headers.get("content-type") ?? "").split(";")[0].trim();
-  if (!ct.startsWith("image/")) return { buf: null, why: `ct=${ct || "?"}` };
+  if (!ct.startsWith("image/"))
+    return { buf: null, why: `ct=${ct || "?"}`, definitive: true };
   const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.byteLength === 0 || buf.byteLength > MAX_BYTES) return { buf: null, why: "size" };
-  return { buf };
+  if (buf.byteLength === 0 || buf.byteLength > MAX_BYTES)
+    return { buf: null, why: "size", definitive: true };
+  return { buf, definitive: false };
 }
 
-async function fetchImage(url: string): Promise<{ buf: Buffer | null; why?: string }> {
+async function fetchImage(
+  url: string
+): Promise<{ buf: Buffer | null; why?: string; definitive: boolean }> {
+  let lastWhy = "?";
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await fetchOnce(url);
-      // 4xx e content-type errado nao melhoram em retry; timeout/rede sim
-      if (r.buf || (r.why ?? "").startsWith("http4")) return r;
+      if (r.buf) return { buf: r.buf, definitive: false };
+      lastWhy = r.why ?? "?";
+      if (r.definitive) return { buf: null, why: lastWhy, definitive: true };
       if (attempt === 0) await new Promise((res) => setTimeout(res, 800));
-      else return r;
     } catch (e) {
+      lastWhy = `exc=${(e as Error).name}`;
       if (attempt === 0) await new Promise((res) => setTimeout(res, 800));
-      else return { buf: null, why: `exc=${(e as Error).name}` };
     }
   }
-  return { buf: null, why: "retry-fail" };
+  return { buf: null, why: lastWhy, definitive: false };
 }
 
 // Diversidade de cor: quantiza RGB em 5 bits/canal (32 niveis) e
-// conta bins ocupados + share do bin mais frequente.
+// conta bins ocupados + share do bin mais frequente + fracao de
+// pixels saturados.
 async function colorStats(buf: Buffer) {
   const { data, info } = await sharp(buf, { failOn: "none" })
     .rotate()
@@ -63,30 +78,42 @@ async function colorStats(buf: Buffer) {
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  if (info.channels < 3) return { bins: 0, topShare: 1 };
+  const channels = info.channels >= 3 ? 3 : info.channels;
   const counts = new Map<number, number>();
-  const px = info.width * info.height;
-  for (let i = 0; i < data.length; i += info.channels) {
-    const bin =
-      ((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3);
+  const px = Math.floor(data.length / channels);
+  let sat = 0;
+  for (let i = 0; i + 2 < data.length; i += channels) {
+    const r = data[i], g = data[i + 1], b = channels >= 3 ? data[i + 2] : data[i];
+    const bin = channels >= 3 ? ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3) : ((r >> 3) << 10);
     counts.set(bin, (counts.get(bin) ?? 0) + 1);
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx - mn > 60) sat++;
   }
   let top = 0;
   for (const c of counts.values()) if (c > top) top = c;
-  return { bins: counts.size, topShare: top / px };
+  return { bins: counts.size, topShare: top / Math.max(px, 1), satShare: sat / Math.max(px, 1) };
 }
 
-async function check(p: { id: number; imageUrl: string | null }) {
-  if (!p.imageUrl) return { id: p.id, flag: true, why: "sem-imagem" };
-  const got = await fetchImage(p.imageUrl);
-  if (!got.buf) return { id: p.id, flag: true, why: `morta(${got.why})` };
+interface ImgResult {
+  flag: boolean;
+  why: string | null;
+  skip?: boolean;
+}
+
+async function checkImage(url: string): Promise<ImgResult> {
+  const got = await fetchImage(url);
+  if (!got.buf) {
+    if (got.definitive) return { flag: true, why: `morta(${got.why})` };
+    return { flag: false, why: `transitorio(${got.why})`, skip: true };
+  }
   try {
     const s = await colorStats(got.buf);
-    if (process.env.DEBUG) console.log(`  id=${p.id} bins=${s.bins} top=${s.topShare.toFixed(3)}`);
-    const mono = s.bins < MIN_BINS || s.topShare > MAX_TOP_SHARE;
-    return { id: p.id, flag: mono, why: mono ? `mono(bins=${s.bins},top=${s.topShare.toFixed(2)})` : null };
+    if (process.env.DEBUG)
+      console.log(`  ${url.slice(0, 110)} bins=${s.bins} top=${s.topShare.toFixed(3)} sat=${s.satShare.toFixed(3)}`);
+    const mono = s.satShare < MIN_SAT_PX || s.bins < MIN_BINS;
+    return { flag: mono, why: mono ? `mono(bins=${s.bins},sat=${s.satShare.toFixed(3)})` : null };
   } catch {
-    return { id: p.id, flag: false, why: null };
+    return { flag: false, why: null, skip: true };
   }
 }
 
@@ -103,33 +130,49 @@ async function main() {
     orderBy: { updatedAt: "desc" },
     take: 25000,
   });
-  const list = sample > 0 ? products.slice(0, sample) : products;
-  console.log(`escaneando ${list.length} imagens (concorrencia ${CONCURRENCY})...`);
 
-  const flagged: number[] = [];
+  // dedup por URL de imagem: mesma imagem em N variantes = 1 fetch,
+  // todas as variantes herdam o veredito
+  const byUrl = new Map<string, number[]>();
+  for (const p of products) {
+    const u = p.imageUrl!;
+    const arr = byUrl.get(u) ?? [];
+    arr.push(p.id);
+    byUrl.set(u, arr);
+  }
+  const urls = [...byUrl.keys()];
+  const list = urls.slice(0, sample > 0 ? sample : urls.length);
+  console.log(
+    `${products.length} produtos, ${urls.length} imagens unicas — escaneando ${list.length} (concorrencia ${CONCURRENCY})...`
+  );
+
+  const flagged = new Set<number>();
   const reasons = new Map<string, number>();
   let done = 0;
-  const results = await mapLimit(list, CONCURRENCY, async (p) => {
-    const r = await check(p);
-    if (r.flag) {
-      flagged.push(r.id);
+  let transitorios = 0;
+  await mapLimit(list, CONCURRENCY, async (url) => {
+    const r = await checkImage(url);
+    const ids = byUrl.get(url)!;
+    if (r.skip) {
+      transitorios += ids.length;
+    } else if (r.flag) {
       const why = r.why ?? "?";
-      reasons.set(why, (reasons.get(why) ?? 0) + 1);
+      reasons.set(why, (reasons.get(why) ?? 0) + ids.length);
+      for (const id of ids) flagged.add(id);
     }
-    if (++done % 500 === 0) console.log(`${done}/${list.length} — flagadas: ${flagged.length}`);
-    return r;
+    if (++done % 500 === 0)
+      console.log(`${done}/${list.length} — produtos flagados: ${flagged.size}`);
   });
 
-  console.log("motivos:", Object.fromEntries(reasons));
-  console.log(`total flagadas: ${flagged.length} / ${list.length}`);
+  console.log("motivos (por produto):", Object.fromEntries(reasons));
+  console.log(`total flagados: ${flagged.size} produtos | transitorios ignorados: ${transitorios}`);
 
   if (sample === 0) {
-    await setGmcExcludedIds(flagged);
+    await setGmcExcludedIds([...flagged]);
     console.log("ScriptState gmc-feed-exclude atualizado.");
   } else {
     console.log("SAMPLE mode — ScriptState NAO atualizado.");
   }
-  void results;
 }
 
 main().catch((e) => {
