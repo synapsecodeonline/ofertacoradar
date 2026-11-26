@@ -555,34 +555,6 @@ export async function GET(req: Request) {
           >
             {host}
           </div>
-          <div
-            style={{
-              marginTop: compact ? 10 : 22,
-              fontSize: isStory ? 30 : compact ? 19 : 24,
-              fontWeight: 600,
-              color: "#a1a1aa",
-            }}
-          >
-            ofertas verificadas todo dia — a Black Friday nunca acaba por aqui
-          </div>
-          {isStory && (
-            <div
-              style={{
-                marginTop: 26,
-                fontSize: 30,
-                fontWeight: 800,
-                color: "#ffffff",
-                background: "#FFD60A",
-                paddingTop: 16,
-                paddingBottom: 16,
-                paddingLeft: 44,
-                paddingRight: 44,
-                borderRadius: 14,
-              }}
-            >
-              arrasta pra cima e garante a sua
-            </div>
-          )}
         </div>
       </div>
     ),
