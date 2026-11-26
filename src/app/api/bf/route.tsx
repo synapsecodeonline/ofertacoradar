@@ -135,7 +135,7 @@ export async function GET(req: Request) {
     .split(",")
     .map(Number)
     .filter((n) => n > 0)
-    .slice(0, 3);
+    .slice(0, 6);
   const multi = idList.length
     ? (
         await Promise.all(
@@ -151,6 +151,11 @@ export async function GET(req: Request) {
       img: p.imageUrl ? await imageToDataUri(p.imageUrl) : null,
     })),
   );
+  // fileiras de 3 (2 linhas quando ha 4-6 produtos)
+  const multiRows: (typeof multiWithImg)[] = [];
+  for (let i = 0; i < multiWithImg.length; i += 3) {
+    multiRows.push(multiWithImg.slice(i, i + 3));
+  }
 
   const IMG = compact ? 190 : 300;
   const imgUri = product?.imageUrl ? await imageToDataUri(product.imageUrl) : null;
@@ -259,16 +264,26 @@ export async function GET(req: Request) {
           <div
             style={{
               display: "flex",
-              marginTop: isStory ? 80 : compact ? 26 : 48,
+              marginTop: isStory ? 110 : compact ? 36 : 48,
               marginLeft: isStory ? 90 : compact ? 56 : 80,
               marginRight: isStory ? 90 : compact ? 56 : 80,
               justifyContent: "space-between",
             }}
           >
-            {multiWithImg.map((p) => {
+            {multiRows.map((row, ri) => (
+            <div
+              key={ri}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                width: "100%",
+                marginTop: ri > 0 ? (isStory ? 40 : compact ? 22 : 16) : 0,
+              }}
+            >
+            {row.map((p) => {
               const d = p.discountPct ? Math.round(p.discountPct) : null;
               const lines = wrapTitle(p.title ?? "", 30).slice(0, 2);
-              const thumb = isStory ? 170 : compact ? 120 : 150;
+              const thumb = isStory ? 210 : compact ? 150 : 150;
               return (
                 <div
                   key={p.id}
@@ -317,7 +332,7 @@ export async function GET(req: Request) {
                       <div
                         key={i}
                         style={{
-                          fontSize: isStory ? 21 : compact ? 16 : 19,
+                          fontSize: isStory ? 25 : compact ? 18 : 19,
                           fontWeight: 800,
                           color: "#111111",
                           lineHeight: 1.2,
@@ -350,7 +365,7 @@ export async function GET(req: Request) {
                     )}
                     <div
                       style={{
-                        fontSize: isStory ? 27 : compact ? 20 : 24,
+                        fontSize: isStory ? 32 : compact ? 23 : 24,
                         fontWeight: 900,
                         color: "#059669",
                       }}
@@ -370,7 +385,7 @@ export async function GET(req: Request) {
                         style={{
                           background: "#FFD60A",
                           color: "#000",
-                          fontSize: isStory ? 19 : compact ? 15 : 17,
+                          fontSize: isStory ? 23 : compact ? 16 : 17,
                           fontWeight: 900,
                           padding: "5px 14px",
                           borderRadius: 10,
@@ -393,6 +408,8 @@ export async function GET(req: Request) {
                 </div>
               );
             })}
+            </div>
+            ))}
           </div>
         )}
 
