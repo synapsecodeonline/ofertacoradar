@@ -198,14 +198,19 @@ export async function GET(req: Request) {
         <div
           style={{
             display: "flex",
-            marginTop: isStory ? 120 : compact ? 44 : 72,
+            marginTop: isStory ? 96 : compact ? 44 : 72,
             alignSelf: "center",
+            flexShrink: 0,
             background: "#FFD60A",
             color: "#000000",
             fontSize: isStory ? 54 : compact ? 36 : 44,
             fontWeight: 900,
             letterSpacing: 6,
-            padding: compact ? "10px 34px" : "18px 48px",
+            lineHeight: 1.1,
+            paddingTop: isStory ? 30 : compact ? 14 : 20,
+            paddingBottom: isStory ? 30 : compact ? 14 : 20,
+            paddingLeft: isStory ? 60 : compact ? 40 : 52,
+            paddingRight: isStory ? 60 : compact ? 40 : 52,
             borderRadius: 16,
             boxShadow: "0 12px 40px rgba(255,214,10,0.35)",
           }}
@@ -219,9 +224,10 @@ export async function GET(req: Request) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            marginTop: isStory ? 100 : compact ? 34 : 56,
+            marginTop: isStory ? 80 : compact ? 34 : 56,
             padding: isStory ? "0 90px" : compact ? "0 56px" : "0 80px",
             textAlign: "center",
+            flexShrink: 0,
           }}
         >
           <div
@@ -265,10 +271,11 @@ export async function GET(req: Request) {
             style={{
               display: "flex",
               flexDirection: "column",
-              marginTop: isStory ? 110 : compact ? 36 : 48,
+              marginTop: isStory ? 80 : compact ? 36 : 48,
               marginLeft: isStory ? 90 : compact ? 56 : 80,
               marginRight: isStory ? 90 : compact ? 56 : 80,
               justifyContent: "space-between",
+              flexShrink: 0,
             }}
           >
             {multiRows.map((row, ri) => (
@@ -278,13 +285,14 @@ export async function GET(req: Request) {
                 display: "flex",
                 justifyContent: "space-between",
                 width: "100%",
-                marginTop: ri > 0 ? (isStory ? 40 : compact ? 22 : 16) : 0,
+                flexShrink: 0,
+                marginTop: ri > 0 ? (isStory ? 30 : compact ? 22 : 16) : 0,
               }}
             >
             {row.map((p) => {
               const d = p.discountPct ? Math.round(p.discountPct) : null;
               const lines = wrapTitle(p.title ?? "", 30).slice(0, 2);
-              const thumb = isStory ? 210 : compact ? 150 : 150;
+              const thumb = isStory ? 185 : compact ? 150 : 150;
               return (
                 <div
                   key={p.id}
@@ -294,7 +302,7 @@ export async function GET(req: Request) {
                     alignItems: "center",
                     background: "#ffffff",
                     borderRadius: 22,
-                    padding: compact ? 14 : 22,
+                    padding: compact ? 14 : isStory ? 16 : 22,
                     width: "31.5%",
                     boxShadow: "0 16px 50px rgba(0,0,0,0.5)",
                   }}
@@ -427,6 +435,7 @@ export async function GET(req: Request) {
               padding: compact ? 22 : 36,
               alignItems: "center",
               boxShadow: "0 24px 80px rgba(0,0,0,0.6)",
+              flexShrink: 0,
             }}
           >
             {imgUri && (
@@ -526,7 +535,8 @@ export async function GET(req: Request) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            paddingBottom: isStory ? 110 : compact ? 40 : 72,
+            paddingBottom: isStory ? 80 : compact ? 40 : 72,
+            flexShrink: 0,
           }}
         >
           <div style={{ fontSize: isStory ? 52 : compact ? 32 : 40, fontWeight: 900, color: "#ffffff" }}>
@@ -539,7 +549,10 @@ export async function GET(req: Request) {
               fontWeight: 800,
               color: "#FFD60A",
               background: "rgba(255,214,10,0.12)",
-              padding: compact ? "8px 26px" : "14px 40px",
+              paddingTop: compact ? 8 : 14,
+              paddingBottom: compact ? 8 : 14,
+              paddingLeft: compact ? 26 : 40,
+              paddingRight: compact ? 26 : 40,
               borderRadius: 14,
             }}
           >
@@ -563,7 +576,10 @@ export async function GET(req: Request) {
                 fontWeight: 800,
                 color: "#ffffff",
                 background: "#FFD60A",
-                padding: "16px 44px",
+                paddingTop: 16,
+                paddingBottom: 16,
+                paddingLeft: 44,
+                paddingRight: 44,
                 borderRadius: 14,
               }}
             >
