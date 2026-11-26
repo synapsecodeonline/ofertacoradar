@@ -377,7 +377,7 @@ export async function GET(req: Request) {
                           marginRight: 10,
                         }}
                       >
-                        -{d}%
+                        {`-${d}%`}
                       </div>
                     )}
                     <div
