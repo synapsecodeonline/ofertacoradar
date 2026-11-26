@@ -1,22 +1,62 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { searchTerms, foldTerm } from "@/lib/search-terms";
 
 export const dynamic = "force-dynamic";
 
 // GET /ir/busca?q=termo&loja=amazon|ml
-// Busca direta na loja com parametros de afiliado — usada quando o
-// produto nao esta no catalogo (estado vazio da busca).
-// Amazon: o Partner Tag comissiona qualquer pagina do site, inclusive
-// /s?k= — se o usuario comprar o que procurava, a comissao conta.
-// ML: matt_tool/matt_word seguem na URL, mas a comissao do programa
-// de afiliados do ML e garantida em pagina de produto (/p/) — em
-// pagina de busca e incerta. O scrape direcionado e quem garante o
-// link comissionado (produto cadastrado -> /ir/{id}).
+// Usada quando o produto nao esta no catalogo (estado vazio da busca).
+// Antes de sair do site, recheca o catalogo: se o scrape on-demand
+// ja cadastrou o termo, manda para a NOSSA busca (cards com /ir/{id}
+// = comissao garantida). Senao, cai na busca da loja com parametros
+// de afiliado — Amazon comissiona qualquer pagina (/s?k= com tag);
+// ML leva matt_tool/matt_word, mas a comissao do ML e garantida so
+// em pagina de produto (/p/).
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   const loja = url.searchParams.get("loja") ?? "";
   if (q.length < 2) {
     return NextResponse.redirect(new URL("/", url.origin), 302);
+  }
+
+  if (loja === "amazon" || loja === "ml") {
+    // Se o scrape on-demand ja catalogou o termo entretanto, manda o
+    // usuario para a NOSSA busca — os cards tem link /ir/{id} com
+    // comissao garantida (melhor que a busca generica da loja).
+    const qTerms = searchTerms(q).map(foldTerm);
+    if (qTerms.length) {
+      // Mesmos filtros da listagem da home — se nao bate-los, a busca
+      // continuaria vazia e o redirect seria mentira.
+      const found = await prisma.product.count({
+        where: {
+          active: true,
+          imageUrl: { not: null },
+          AND: [
+            { OR: [{ price: null }, { price: { not: 0 } }] },
+            { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+            {
+              OR: [
+                { externalId: { startsWith: "prod-lomadee:" } },
+                { externalId: { startsWith: "camp-lomadee:" } },
+                { externalId: { startsWith: "ml:" } },
+                { externalId: { startsWith: "aw:" } },
+                { externalId: { startsWith: "amz:" } },
+              ],
+            },
+            ...qTerms.map((t) => ({
+              searchText: { contains: t, mode: "insensitive" as const },
+            })),
+          ],
+        },
+      });
+      if (found > 0) {
+        return NextResponse.redirect(
+          new URL(`/?q=${encodeURIComponent(q)}#catalogo`, url.origin),
+          302,
+        );
+      }
+    }
   }
 
   if (loja === "amazon") {
