@@ -24,16 +24,65 @@ const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const RESEND_FROM =
   process.env.RESEND_FROM ?? "Ofertaço Radar <kit@ofertacoradar.com.br>";
 
-const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+// Normalizacao p/ match de titulo: une "air fryer"/"air-fryer" em
+// "airfryer", padroniza unidades de volume ("15 litros"/"15 l"/"15L"
+// -> "15l"), remove pontuacao. Aplicada igual em query e titulo.
+const normText = (s: string) =>
+  s.toLowerCase()
+    .replace(/air[\s-]?fryer/g, "airfryer")
+    .replace(/(\d)[\s.,]*(?:litros?|lt)\b/g, "$1l")
+    .replace(/(\d)\s*l\b/g, "$1l")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+// Capacidade em litros no texto ("12 Litros", "6,2L", "8l")
+const capOf = (s: string) => {
+  const m = /(\d+(?:[.,]\d+)?)\s*(?:l|litros?|lt)\b/i.exec(s);
+  return m ? parseFloat(m[1].replace(",", ".")) : null;
+};
+
+// Match tolerante: todos os tokens da query precisam aparecer no
+// titulo (token exato ou prefixo p/ termos >=3 chars). Token de
+// capacidade ("15l") casa por proximidade: ±25% ou ±1.5L — assim
+// "airfryer 15l" encontra "Airfryer 12 Litros" mas nao "6,2L".
+const CAP_TOL_ABS = 1.5;
+const CAP_TOL_REL = 0.25;
+
+function titleMatches(title: string, qTokens: string[], qCap: number | null) {
+  const tTokens = normText(title).split(" ").filter(Boolean);
+  const tSet = new Set(tTokens);
+  for (const qt of qTokens) {
+    if (/^\d+(?:\.\d+)?l$/.test(qt)) continue; // capacidade: validada abaixo
+    const ok =
+      tSet.has(qt) ||
+      (qt.length >= 3 && tTokens.some((t) => t.startsWith(qt)));
+    if (!ok) return false;
+  }
+  if (qCap != null) {
+    const tCap = capOf(title);
+    if (tCap == null) return false;
+    const tol = Math.max(CAP_TOL_ABS, qCap * CAP_TOL_REL);
+    if (Math.abs(tCap - qCap) > tol) return false;
+  }
+  return true;
+}
 
 // ---- busca no catalogo -------------------------------------------------
 async function findMatches(query: string) {
-  return prisma.product.findMany({
+  const qTokens = normText(query).split(" ").filter(Boolean);
+  if (!qTokens.length) return [];
+  const qCap = capOf(query);
+  // pre-filtro no banco: primeiro token alfabetico (>=3 chars) —
+  // "airfryer" tambem casa titulos com "air fryer" (espaco)
+  const head = qTokens.find((t) => /\p{L}/u.test(t) && t.length >= 3) ?? qTokens[0];
+  const heads = new Set([head]);
+  if (head.includes("airfryer")) heads.add(head.replace(/airfryer/g, "air fryer"));
+  const candidates = await prisma.product.findMany({
     where: {
       active: true,
       imageUrl: { not: null },
       price: { gt: 0 },
-      title: { contains: query, mode: "insensitive" },
+      OR: [...heads].map((h) => ({ title: { contains: h, mode: "insensitive" as const } })),
     },
     select: {
       id: true,
@@ -43,11 +92,22 @@ async function findMatches(query: string) {
       imageUrl: true,
       merchant: true,
       externalId: true,
+      discountPct: true,
     },
-    orderBy: [{ discountPct: "desc" }, { createdAt: "desc" }],
-    take: 3,
+    orderBy: { updatedAt: "desc" },
+    take: 400,
   });
+  const scored = candidates
+    .filter((p) => p.title && titleMatches(p.title, qTokens, qCap))
+    .sort(
+      (a, b) =>
+        (b.discountPct ?? 0) - (a.discountPct ?? 0) ||
+        (b.price ?? 0) - (a.price ?? 0),
+    )
+    .slice(0, 3);
+  return scored;
 }
+
 
 // ---- scrape direcionado ------------------------------------------------
 async function dockerUp() {
