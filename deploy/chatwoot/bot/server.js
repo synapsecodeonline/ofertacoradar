@@ -65,32 +65,61 @@ async function getMessages(displayId) {
   return Array.isArray(data) ? data : (data.payload || data.messages || []);
 }
 
+// Stopwords PT + termos de intencao ("barata", "oferta") — a busca
+// usa AND entre termos, entao essas palavras derrubariam o match.
+const STOP = new Set((
+  'a o as os um uma uns umas de do da dos das em no na nos nas por pra para com sem sob sobre ate entre que qual quais como onde quando porque tem tem sao é eh ser estar esta estao ter ha mais menos muito pouco todo toda todos todas outro outra outros outras ja ainda so melhor pior quanto quantos quantas pode podem voce vcs seu sua seus suas meu minha este esta esse essa isso isto aquele aquela gostaria queria quero saber sobre existe vende achou achei procurando buscar busca oferta ofertas preco barato barata baratos baratas promocao desconto cupom vender voces custa custam vale valem blz pf ai aqui agora hoje ola oi opa pro la'.split(' ')
+));
+
+function keywords(q) {
+  return q.toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !STOP.has(w))
+    .slice(0, 5);
+}
+
+async function searchProducts(q) {
+  const res = await fetch(`${SITE_URL}/api/search?q=${encodeURIComponent(q.slice(0, 120))}`, {
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.products || [];
+}
+
 // Busca no catálogo do site (/api/search) — devolve um bloco de
 // contexto p/ a LLM com os produtos encontrados p/ a última msg.
-// Retorna '' se nada encontrado ou em caso de erro (nunca quebra o bot).
+// Tenta a mensagem inteira e depois variantes so com palavras-chave
+// ("qual a bicicleta mais barata?" -> "bicicleta") — a primeira
+// que retornar produto vence. Retorna '' se nada encontrado.
 async function catalogContext(query) {
   const q = String(query || '').trim();
   if (q.length < 3) return '';
-  try {
-    const res = await fetch(`${SITE_URL}/api/search?q=${encodeURIComponent(q.slice(0, 120))}`, {
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) return '';
-    const data = await res.json();
-    const items = (data.products || []).slice(0, 4);
-    if (!items.length) return '';
-    const lines = items.map(p => {
-      const price = p.price != null
-        ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
-        : 'consulte o site';
-      const off = p.discountPct ? ` (${Math.round(p.discountPct)}% off)` : '';
-      const store = p.merchant ? ` — ${p.merchant}` : '';
-      return `- ${p.title} | ${price}${off}${store} | link: ${SITE_URL}/produto/${p.id}`;
-    });
-    return `\n\nPRODUTOS DO CATÁLOGO (resultados reais para "${q}"):\n${lines.join('\n')}`;
-  } catch {
-    return '';
+  const kws = keywords(q);
+  const singles = [...kws].sort((a, b) => b.length - a.length).slice(0, 3);
+  const tries = [q, kws.join(' '), ...singles].filter((v, i, a) => v && a.indexOf(v) === i);
+  let items = [];
+  for (const t of tries) {
+    try {
+      items = await searchProducts(t);
+    } catch {
+      items = [];
+    }
+    if (items.length) break;
   }
+  items = items.slice(0, 4);
+  if (!items.length) return '';
+  const lines = items.map(p => {
+    const price = p.price != null
+      ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
+      : 'consulte o site';
+    const off = p.discountPct ? ` (${Math.round(p.discountPct)}% off)` : '';
+    const store = p.merchant ? ` — ${p.merchant}` : '';
+    return `- ${p.title} | ${price}${off}${store} | link: ${SITE_URL}/produto/${p.id}`;
+  });
+  return `\n\nPRODUTOS DO CATÁLOGO (resultados reais para "${q}"):\n${lines.join('\n')}`;
 }
 
 async function askLLM(history, context = '') {
