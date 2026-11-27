@@ -88,9 +88,9 @@ async function searchProducts(q) {
   const res = await fetch(`${SITE_URL}/api/search?q=${encodeURIComponent(q.slice(0, 120))}`, {
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return [];
+  if (!res.ok) return { products: [], suggestions: [] };
   const data = await res.json();
-  return data.products || [];
+  return { products: data.products || [], suggestions: data.suggestions || [] };
 }
 
 // Busca no catálogo do site (/api/search) — devolve um bloco de
@@ -101,26 +101,33 @@ async function searchProducts(q) {
 // contribui no max 3 itens p/ nenhum termo dominar o contexto.
 async function catalogContext(query) {
   const q = String(query || '').trim();
-  if (q.length < 3) return { context: '', items: [] };
+  if (q.length < 3) return { context: '', items: [], related: [] };
   const kws = keywords(q);
   const singles = [...kws].sort((a, b) => b.length - a.length).slice(0, 3);
   const tries = [q, kws.join(' '), ...singles].filter((v, i, a) => v && a.indexOf(v) === i);
   const results = await Promise.all(
-    tries.map(t => searchProducts(t).catch(() => []))
+    tries.map(t => searchProducts(t).catch(() => ({ products: [], suggestions: [] })))
   );
+  // products = match forte (100% relevante); suggestions = relacionados
+  // (so entram se NAO houver match forte — exibidos como sugestao)
   const seen = new Set();
   const items = [];
-  for (const list of results) {
-    for (const p of list.slice(0, 3)) {
-      if (seen.has(p.id)) continue;
-      seen.add(p.id);
-      items.push(p);
-      if (items.length >= 6) break;
-    }
+  const related = [];
+  const push = (p, cap) => {
+    if (seen.has(p.id) || cap.length >= 6) return;
+    seen.add(p.id);
+    cap.push(p);
+  };
+  for (const r of results) {
+    for (const p of r.products.slice(0, 3)) push(p, items);
+    for (const p of r.suggestions.slice(0, 2)) push(p, related);
     if (items.length >= 6) break;
   }
-  if (!items.length) return { context: '', items: [] };
-  const lines = items.map(p => {
+  if (!items.length && !related.length) return { context: '', items: [], related: [] };
+  const strongItems = items.length ? items : [];
+  const offerItems = strongItems.length ? strongItems : related.slice(0, 3);
+  const label = strongItems.length ? 'PRODUTOS DO CATÁLOGO' : 'ITENS RELACIONADOS (menos relevantes)';
+  const lines = offerItems.map(p => {
     const price = p.price != null
       ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
       : 'consulte o site';
@@ -129,8 +136,10 @@ async function catalogContext(query) {
     return `- ${p.title} | ${price}${off}${store} | link: ${SITE_URL}/produto/${p.id}`;
   });
   return {
-    context: `\n\nPRODUTOS DO CATÁLOGO (resultados reais para "${q}"):\n${lines.join('\n')}`,
-    items,
+    context: `\n\n${label} (resultados reais para "${q}"):\n${lines.join('\n')}`,
+    items: strongItems,
+    related: related.filter(p => !strongItems.some(s => s.id === p.id)),
+    offerItems,
   };
 }
 
@@ -207,8 +216,8 @@ async function postReplyWithImages(displayId, reply, images) {
 // Resposta deterministica quando ha produtos no catalogo — dados
 // 100% reais (titulo/preco/loja/link vem do banco, nao da LLM).
 // A IA so entra quando NAO ha produto (duvida geral).
-function productReply(query, items) {
-  const lines = items.slice(0, 3).map((p, i) => {
+function replyLines(items) {
+  return items.slice(0, 3).map((p, i) => {
     const price = p.price != null
       ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
       : 'consulte o site';
@@ -219,7 +228,14 @@ function productReply(query, items) {
     const store = p.merchant ? ` na ${p.merchant}` : '';
     return `${i + 1}️⃣ ${p.title} — ${price}${old}${off}${store}\n👉 ${SITE_URL}/produto/${p.id}`;
   });
-  return `Achei essas ofertas de "${query}":\n\n${lines.join('\n\n')}\n\nQuer que eu busque outras opções ou tire alguma dúvida?`;
+}
+
+function productReply(query, items) {
+  return `Achei essas ofertas de "${query}":\n\n${replyLines(items).join('\n\n')}\n\nQuer que eu busque outras opções ou tire alguma dúvida?`;
+}
+
+function relatedReply(query, items) {
+  return `Não achei "${query}" exato no catálogo, mas esses itens relacionados podem servir:\n\n${replyLines(items).join('\n\n')}\n\nSe nenhum servir, me fala outro modelo/marca que eu procuro!`;
 }
 
 async function askLLM(history, context = '') {
@@ -281,24 +297,27 @@ async function handleIncoming(payload) {
 
   const found = await catalogContext(last.content);
   // Com produtos no catalogo: resposta deterministica (RAG estrito —
-  // nunca deixa a LLM inventar preco/produto). Sem produtos: LLM
-  // responde a duvida geral.
+  // nunca deixa a LLM inventar preco/produto). Sem match forte mas
+  // com relacionados: sugere-os como tal. Sem nada: LLM responde.
   const reply = found.items.length
     ? productReply(last.content.slice(0, 60), found.items)
-    : await askLLM(chat, found.context);
+    : found.related.length
+      ? relatedReply(last.content.slice(0, 60), found.related.slice(0, 3))
+      : await askLLM(chat, found.context);
   if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
   // Anexa os CARDS dos produtos (renderizados pelo site, iguais aos
   // do email) — até 3. Se o /api/card falhar, cai pra foto crua do
   // primeiro produto; se nada, texto puro.
+  const cardItems = found.items.length ? found.items : found.related.slice(0, 3);
   let images = [];
-  if (found.items.length) {
+  if (cardItems.length) {
     const cardResults = await Promise.all(
-      found.items.slice(0, 3).map(p => fetchCardImage(p.id))
+      cardItems.slice(0, 3).map(p => fetchCardImage(p.id))
     );
     images = cardResults.filter(Boolean);
     if (!images.length) {
-      const raw = found.items[0].imageUrl ? await fetchProductImage(found.items[0].imageUrl) : null;
+      const raw = cardItems[0].imageUrl ? await fetchProductImage(cardItems[0].imageUrl) : null;
       if (raw) images = [raw];
     }
   }

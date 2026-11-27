@@ -67,26 +67,31 @@ export async function GET(request: Request) {
       take: 5,
     }),
       ]);
-      // Re-rank por relevancia do TITULO antes de cortar: produto que
-      // comeca/fala sobre o termo ("Celular Samsung...") vem antes de
-      // quem so menciona no meio ("...compatível no celular" — era o
-      // caso da caixinha de som voltando na busca "celular").
-      const ranked = products
-        .map((p) => {
-          const t = foldTerm(p.title ?? "");
-          const hits = qTerms.filter((term) => t.includes(term)).length;
-          const head = qTerms.some((term) => t.startsWith(term)) ? 1 : 0;
-          return { p, score: hits * 10 + head * 5 };
-        })
-        .sort(
-          (a, b) =>
-            b.score - a.score ||
-            (b.p.discountPct ?? -1) - (a.p.discountPct ?? -1),
-        )
-        .slice(0, 6)
-        .map((s) => s.p);
+      // Separa match FORTE de relacionado: forte = TODOS os termos
+      // da busca aparecem no titulo E o primeiro termo esta no comeco
+      // ("Celular Samsung..." ok; "...compatível no celular" nao —
+      // acessorio nao pode se misturar com resultado real). Relacionado
+      // vai em `suggestions`, nunca em `products`.
+      const scored = products.map((p) => {
+        const t = foldTerm(p.title ?? "");
+        const hits = qTerms.filter((term) => t.includes(term)).length;
+        const head = qTerms.some((term) => t.startsWith(term)) ? 1 : 0;
+        const positions = qTerms.map((term) => t.indexOf(term)).filter((i) => i >= 0);
+        const earliest = positions.length ? Math.min(...positions) : 9999;
+        const strong = hits === qTerms.length && earliest <= 45;
+        return { p, score: hits * 10 + head * 5, strong };
+      });
+      scored.sort(
+        (a, b) =>
+          Number(b.strong) - Number(a.strong) ||
+          b.score - a.score ||
+          (b.p.discountPct ?? -1) - (a.p.discountPct ?? -1),
+      );
+      const strong = scored.filter((s) => s.strong).slice(0, 6).map((s) => s.p);
+      const related = scored.filter((s) => !s.strong).slice(0, 3).map((s) => s.p);
       return JSON.stringify({
-        products: ranked,
+        products: strong,
+        suggestions: related,
         merchants: merchants
           .map((m) => m.merchant)
           .filter((m): m is string => !!m),
