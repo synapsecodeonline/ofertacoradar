@@ -8,10 +8,11 @@ import type { NormalizedProduct } from "./feed";
 // (Lomadee prod:/camp:, ML ml:, Awin aw:, Amazon amz:).
 
 // Bloqueio manual de lojistas: produto dessas URLs nem entra no banco.
-// Rovitex: catalogo desatualizado na Lomadee, links quebram no site
-// deles — bloqueado ate o usuario dar o sinal.
-const BLOCKED_URL_PARTS = ["rovitex.com.br"];
-const BLOCKED_MERCHANTS = ["rovitex"];
+// (Rovitex foi bloqueada em nov/2026 por catalogo desatualizado e
+// liberada em nov/2026 apos verificar que ~72% dos links respondem 200
+// — os ~28% mortos sao removidos pelo validador de links.)
+const BLOCKED_URL_PARTS: string[] = [];
+const BLOCKED_MERCHANTS: string[] = [];
 // CDNs de imagem mortos (conta VTEX inativa): produto com imagem quebrada
 // nem entra no catalogo. Remover quando a VTEX reativar as contas.
 const BLOCKED_IMAGE_HOSTS = [
@@ -35,7 +36,9 @@ export async function upsertByExternalId(
     BLOCKED_URL_PARTS.some(
       (b) => p.url.includes(b) || (p.affiliateUrl ?? "").includes(b),
     ) ||
-    (merchant ?? "").toLowerCase().includes(BLOCKED_MERCHANTS[0]) ||
+    BLOCKED_MERCHANTS.some((b) =>
+      (merchant ?? "").toLowerCase().includes(b),
+    ) ||
     BLOCKED_IMAGE_HOSTS.some((h) => (p.imageUrl ?? "").includes(h))
   ) {
     return "skipped";
