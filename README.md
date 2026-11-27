@@ -125,7 +125,7 @@ Prefixo em `Product.externalId` define a fonte (`src/lib/sources.ts`):
 
 ### Bloqueios ativos
 
-- `BLOCKED_URL_PARTS`/`BLOCKED_MERCHANTS` em `upsert.ts`: lista vazia (Rovitex foi bloqueada e **liberada** em nov/2026 — ~72% dos links Lomadee respondem 200; os mortos o validador remove).
+- `BLOCKED_URL_PARTS`/`BLOCKED_MERCHANTS` em `upsert.ts`: **Rovitex** bloqueada — testada em nov/2026, links do catálogo Lomadee continuam quebrados no site deles.
 - `BLOCKED_IMAGE_HOSTS`: `vestis.vteximg.com.br` e `shopinfo.vteximg.com.br` (contas VTEX inativas) — produto com imagem desses hosts nem entra no banco.
 
 ---

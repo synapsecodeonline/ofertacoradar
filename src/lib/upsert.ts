@@ -8,11 +8,10 @@ import type { NormalizedProduct } from "./feed";
 // (Lomadee prod:/camp:, ML ml:, Awin aw:, Amazon amz:).
 
 // Bloqueio manual de lojistas: produto dessas URLs nem entra no banco.
-// (Rovitex foi bloqueada em nov/2026 por catalogo desatualizado e
-// liberada em nov/2026 apos verificar que ~72% dos links respondem 200
-// — os ~28% mortos sao removidos pelo validador de links.)
-const BLOCKED_URL_PARTS: string[] = [];
-const BLOCKED_MERCHANTS: string[] = [];
+// Rovitex: liberada em nov/2026 e re-bloqueada no mesmo dia — os links
+// do catálogo Lomadee continuam quebrando no site deles.
+const BLOCKED_URL_PARTS = ["rovitex.com.br"];
+const BLOCKED_MERCHANTS = ["rovitex"];
 // CDNs de imagem mortos (conta VTEX inativa): produto com imagem quebrada
 // nem entra no catalogo. Remover quando a VTEX reativar as contas.
 const BLOCKED_IMAGE_HOSTS = [
