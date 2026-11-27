@@ -13,6 +13,7 @@ const BOT_SECRET = process.env.CHATWOOT_BOT_SECRET || '';
 const OR_KEY = process.env.OPENROUTER_API_KEY || '';
 const OR_MODEL = process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free';
 const SITE_URL = (process.env.SITE_URL || 'https://ofertacoradar.com.br').replace(/\/$/, '');
+const SITE_CARD_KEY = process.env.SITE_CARD_KEY || ''; // chave p/ /api/card/[id]?key=
 const MAX_HISTORY = 40;
 
 const SYSTEM_PROMPT = `Você é o assistente virtual do Ofertaço Radar, um site brasileiro de ofertas e comparador de preços.
@@ -100,7 +101,7 @@ async function searchProducts(q) {
 // contribui no max 3 itens p/ nenhum termo dominar o contexto.
 async function catalogContext(query) {
   const q = String(query || '').trim();
-  if (q.length < 3) return { context: '', imageUrl: null };
+  if (q.length < 3) return { context: '', items: [] };
   const kws = keywords(q);
   const singles = [...kws].sort((a, b) => b.length - a.length).slice(0, 3);
   const tries = [q, kws.join(' '), ...singles].filter((v, i, a) => v && a.indexOf(v) === i);
@@ -118,7 +119,7 @@ async function catalogContext(query) {
     }
     if (items.length >= 6) break;
   }
-  if (!items.length) return { context: '', imageUrl: null };
+  if (!items.length) return { context: '', items: [] };
   const lines = items.map(p => {
     const price = p.price != null
       ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
@@ -129,7 +130,7 @@ async function catalogContext(query) {
   });
   return {
     context: `\n\nPRODUTOS DO CATÁLOGO (resultados reais para "${q}"):\n${lines.join('\n')}`,
-    imageUrl: items.find(p => p.imageUrl)?.imageUrl || null,
+    items,
   };
 }
 
@@ -154,16 +155,43 @@ async function fetchProductImage(url) {
   }
 }
 
-// POST multipart/form-data com content + 1 attachment (sem deps).
-async function postReplyWithImage(displayId, reply, image) {
+// Card do produto renderizado pelo site (/api/card/[id]?key=) —
+// PNG 1080x1080 igual ao card do email/site. null se falhar.
+async function fetchCardImage(productId) {
+  if (!SITE_CARD_KEY) return null;
+  try {
+    const res = await fetch(
+      `${SITE_URL}/api/card/${productId}?key=${encodeURIComponent(SITE_CARD_KEY)}&size=feed`,
+      { signal: AbortSignal.timeout(25000) },
+    );
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').split(';')[0];
+    if (!ct.startsWith('image/')) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > 8 * 1024 * 1024) return null;
+    return { buf, ct, name: `oferta-${productId}.png` };
+  } catch {
+    return null;
+  }
+}
+
+// POST multipart/form-data com content + N attachments (sem deps).
+async function postReplyWithImages(displayId, reply, images) {
   const boundary = '----bot' + crypto.randomBytes(12).toString('hex');
   const enc = new TextEncoder();
-  const head = enc.encode(
-    `--${boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\n${reply}\r\n` +
-    `--${boundary}\r\nContent-Disposition: form-data; name="attachments[]"; filename="${image.name}"\r\nContent-Type: ${image.ct}\r\n\r\n`
+  let head = enc.encode(
+    `--${boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\n${reply}\r\n`
   );
-  const tail = enc.encode(`\r\n--${boundary}--\r\n`);
-  const body = Buffer.concat([Buffer.from(head), image.buf, Buffer.from(tail)]);
+  const parts = [head];
+  for (const image of images) {
+    parts.push(enc.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="attachments[]"; filename="${image.name}"\r\nContent-Type: ${image.ct}\r\n\r\n`
+    ));
+    parts.push(image.buf);
+    parts.push(enc.encode('\r\n'));
+  }
+  parts.push(enc.encode(`--${boundary}--\r\n`));
+  const body = Buffer.concat(parts);
   const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
     method: 'POST',
     headers: {
@@ -237,16 +265,28 @@ async function handleIncoming(payload) {
   const reply = await askLLM(chat, found.context);
   if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
-  // Se o catálogo retornou produto, anexa a foto na resposta
-  // (fallback: texto puro se a imagem falhar).
-  const image = found.imageUrl ? await fetchProductImage(found.imageUrl) : null;
+  // Anexa os CARDS dos produtos (renderizados pelo site, iguais aos
+  // do email) — até 3. Se o /api/card falhar, cai pra foto crua do
+  // primeiro produto; se nada, texto puro.
+  let images = [];
+  if (found.items.length) {
+    const cardResults = await Promise.all(
+      found.items.slice(0, 3).map(p => fetchCardImage(p.id))
+    );
+    images = cardResults.filter(Boolean);
+    if (!images.length) {
+      const raw = found.items[0].imageUrl ? await fetchProductImage(found.items[0].imageUrl) : null;
+      if (raw) images = [raw];
+    }
+  }
+  if (images.length) log(`conv ${displayId}: ${images.length} anexo(s) de produto`);
 
   // Posta a resposta e CONFERE se virou mensagem de verdade — houve um
   // caso (conv 96) em que o POST retornou 200 mas a mensagem nao foi
   // gravada. Se nao aparecer em ~3s, tenta mais uma vez.
   const postReply = (useImg) =>
-    useImg && image
-      ? postReplyWithImage(displayId, reply, image)
+    useImg && images.length
+      ? postReplyWithImages(displayId, reply, images)
       : fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
