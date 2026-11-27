@@ -40,6 +40,7 @@ export async function GET(request: Request) {
         id: true,
         title: true,
         price: true,
+        oldPrice: true,
         imageUrl: true,
         merchant: true,
         discountPct: true,

@@ -204,6 +204,24 @@ async function postReplyWithImages(displayId, reply, images) {
   return res;
 }
 
+// Resposta deterministica quando ha produtos no catalogo — dados
+// 100% reais (titulo/preco/loja/link vem do banco, nao da LLM).
+// A IA so entra quando NAO ha produto (duvida geral).
+function productReply(query, items) {
+  const lines = items.slice(0, 3).map((p, i) => {
+    const price = p.price != null
+      ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
+      : 'consulte o site';
+    const old = p.oldPrice != null && p.price != null && p.oldPrice > p.price
+      ? ` (era R$ ${Number(p.oldPrice).toFixed(2).replace('.', ',')})`
+      : '';
+    const off = p.discountPct ? ` -${Math.round(p.discountPct)}%` : '';
+    const store = p.merchant ? ` na ${p.merchant}` : '';
+    return `${i + 1}️⃣ ${p.title} — ${price}${old}${off}${store}\n👉 ${SITE_URL}/produto/${p.id}`;
+  });
+  return `Achei essas ofertas de "${query}":\n\n${lines.join('\n\n')}\n\nQuer que eu busque outras opções ou tire alguma dúvida?`;
+}
+
 async function askLLM(history, context = '') {
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -262,7 +280,12 @@ async function handleIncoming(payload) {
   if (last.role === 'assistant') { log(`conv ${displayId}: última msg já é resposta, skip`); return; }
 
   const found = await catalogContext(last.content);
-  const reply = await askLLM(chat, found.context);
+  // Com produtos no catalogo: resposta deterministica (RAG estrito —
+  // nunca deixa a LLM inventar preco/produto). Sem produtos: LLM
+  // responde a duvida geral.
+  const reply = found.items.length
+    ? productReply(last.content.slice(0, 60), found.items)
+    : await askLLM(chat, found.context);
   if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
   // Anexa os CARDS dos produtos (renderizados pelo site, iguais aos
