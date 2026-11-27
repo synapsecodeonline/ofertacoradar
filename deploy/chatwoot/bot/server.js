@@ -110,7 +110,7 @@ async function catalogContext(query) {
     if (items.length) break;
   }
   items = items.slice(0, 4);
-  if (!items.length) return '';
+  if (!items.length) return { context: '', imageUrl: null };
   const lines = items.map(p => {
     const price = p.price != null
       ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
@@ -119,7 +119,53 @@ async function catalogContext(query) {
     const store = p.merchant ? ` — ${p.merchant}` : '';
     return `- ${p.title} | ${price}${off}${store} | link: ${SITE_URL}/produto/${p.id}`;
   });
-  return `\n\nPRODUTOS DO CATÁLOGO (resultados reais para "${q}"):\n${lines.join('\n')}`;
+  return {
+    context: `\n\nPRODUTOS DO CATÁLOGO (resultados reais para "${q}"):\n${lines.join('\n')}`,
+    imageUrl: items.find(p => p.imageUrl)?.imageUrl || null,
+  };
+}
+
+// Baixa a imagem do produto p/ anexar na resposta (Chatwoot aceita
+// attachments em messages#create via multipart). null = sem imagem.
+async function fetchProductImage(url) {
+  if (!url) return null;
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(10000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      redirect: 'follow',
+    });
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').split(';')[0];
+    if (!ct.startsWith('image/')) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > 5 * 1024 * 1024) return null;
+    return { buf, ct, name: 'produto' + (ct.includes('png') ? '.png' : ct.includes('webp') ? '.webp' : '.jpg') };
+  } catch {
+    return null;
+  }
+}
+
+// POST multipart/form-data com content + 1 attachment (sem deps).
+async function postReplyWithImage(displayId, reply, image) {
+  const boundary = '----bot' + crypto.randomBytes(12).toString('hex');
+  const enc = new TextEncoder();
+  const head = enc.encode(
+    `--${boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\n${reply}\r\n` +
+    `--${boundary}\r\nContent-Disposition: form-data; name="attachments[]"; filename="${image.name}"\r\nContent-Type: ${image.ct}\r\n\r\n`
+  );
+  const tail = enc.encode(`\r\n--${boundary}--\r\n`);
+  const body = Buffer.concat([Buffer.from(head), image.buf, Buffer.from(tail)]);
+  const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      api_access_token: BOT_TOKEN,
+    },
+    body,
+    signal: AbortSignal.timeout(30000),
+  });
+  return res;
 }
 
 async function askLLM(history, context = '') {
@@ -179,24 +225,30 @@ async function handleIncoming(payload) {
   const last = chat[chat.length - 1];
   if (last.role === 'assistant') { log(`conv ${displayId}: última msg já é resposta, skip`); return; }
 
-  const context = await catalogContext(last.content);
-  const reply = await askLLM(chat, context);
+  const found = await catalogContext(last.content);
+  const reply = await askLLM(chat, found.context);
   if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
+
+  // Se o catálogo retornou produto, anexa a foto na resposta
+  // (fallback: texto puro se a imagem falhar).
+  const image = found.imageUrl ? await fetchProductImage(found.imageUrl) : null;
 
   // Posta a resposta e CONFERE se virou mensagem de verdade — houve um
   // caso (conv 96) em que o POST retornou 200 mas a mensagem nao foi
   // gravada. Se nao aparecer em ~3s, tenta mais uma vez.
-  const postReply = () =>
-    fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-      body: JSON.stringify({ content: reply }),
-      signal: AbortSignal.timeout(30000),
-    });
+  const postReply = (useImg) =>
+    useImg && image
+      ? postReplyWithImage(displayId, reply, image)
+      : fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
+          body: JSON.stringify({ content: reply }),
+          signal: AbortSignal.timeout(30000),
+        });
 
   let posted = false;
   for (let attempt = 0; attempt < 2 && !posted; attempt++) {
-    const res = await postReply();
+    const res = await postReply(attempt === 0);
     if (!res.ok) {
       log(`conv ${displayId}: POST reply ${res.status} (tentativa ${attempt + 1})`);
       continue;
