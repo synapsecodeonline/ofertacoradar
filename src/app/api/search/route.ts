@@ -46,7 +46,7 @@ export async function GET(request: Request) {
         discountPct: true,
       },
       orderBy: { discountPct: { sort: "desc", nulls: "last" } },
-      take: 6,
+      take: 24,
     }),
     prisma.product.findMany({
       where: {
@@ -67,8 +67,26 @@ export async function GET(request: Request) {
       take: 5,
     }),
       ]);
+      // Re-rank por relevancia do TITULO antes de cortar: produto que
+      // comeca/fala sobre o termo ("Celular Samsung...") vem antes de
+      // quem so menciona no meio ("...compatível no celular" — era o
+      // caso da caixinha de som voltando na busca "celular").
+      const ranked = products
+        .map((p) => {
+          const t = foldTerm(p.title ?? "");
+          const hits = qTerms.filter((term) => t.includes(term)).length;
+          const head = qTerms.some((term) => t.startsWith(term)) ? 1 : 0;
+          return { p, score: hits * 10 + head * 5 };
+        })
+        .sort(
+          (a, b) =>
+            b.score - a.score ||
+            (b.p.discountPct ?? -1) - (a.p.discountPct ?? -1),
+        )
+        .slice(0, 6)
+        .map((s) => s.p);
       return JSON.stringify({
-        products,
+        products: ranked,
         merchants: merchants
           .map((m) => m.merchant)
           .filter((m): m is string => !!m),
