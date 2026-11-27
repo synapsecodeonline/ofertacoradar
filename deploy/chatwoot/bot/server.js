@@ -26,6 +26,9 @@ Regras:
 - Se o cliente pedir para falar com um humano/atendente, diga que já vai transferir para a equipe e se coloque à disposição.
 - NUNCA invente preços, prazos ou promessas de desconto específicas que não estejam no histórico da conversa.
 - Quando o cliente perguntar por um produto/oferta específica, use os PRODUTOS DO CATÁLOGO incluídos no contexto (se houver) para responder com nome, preço e o link direto do produto. Só cite produtos listados ali — nunca invente produto, preço ou link.
+- Se o cliente perguntar por mais de um tipo de produto, responda sobre TODOS os tipos encontrados no contexto.
+- O link de busca do site é https://ofertacoradar.com.br/?q=TERMO — nunca invente outros caminhos (não existe /busca).
+- Se não houver PRODUTOS DO CATÁLOGO no contexto, não cite produto nenhum — diga que vai verificar e ofereça falar com a equipe.
 - Se não souber a resposta, seja honesto e ofereça buscar ajuda da equipe.`;
 
 const seen = new Set();
@@ -91,25 +94,30 @@ async function searchProducts(q) {
 
 // Busca no catálogo do site (/api/search) — devolve um bloco de
 // contexto p/ a LLM com os produtos encontrados p/ a última msg.
-// Tenta a mensagem inteira e depois variantes so com palavras-chave
-// ("qual a bicicleta mais barata?" -> "bicicleta") — a primeira
-// que retornar produto vence. Retorna '' se nada encontrado.
+// Roda TODAS as variantes em paralelo (msg inteira, keywords juntas,
+// cada keyword) e MESCLA os resultados — assim "ar condicionado e
+// celular" traz os dois tipos, nao so o primeiro termo. Cada variante
+// contribui no max 3 itens p/ nenhum termo dominar o contexto.
 async function catalogContext(query) {
   const q = String(query || '').trim();
-  if (q.length < 3) return '';
+  if (q.length < 3) return { context: '', imageUrl: null };
   const kws = keywords(q);
   const singles = [...kws].sort((a, b) => b.length - a.length).slice(0, 3);
   const tries = [q, kws.join(' '), ...singles].filter((v, i, a) => v && a.indexOf(v) === i);
-  let items = [];
-  for (const t of tries) {
-    try {
-      items = await searchProducts(t);
-    } catch {
-      items = [];
+  const results = await Promise.all(
+    tries.map(t => searchProducts(t).catch(() => []))
+  );
+  const seen = new Set();
+  const items = [];
+  for (const list of results) {
+    for (const p of list.slice(0, 3)) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      items.push(p);
+      if (items.length >= 6) break;
     }
-    if (items.length) break;
+    if (items.length >= 6) break;
   }
-  items = items.slice(0, 4);
   if (!items.length) return { context: '', imageUrl: null };
   const lines = items.map(p => {
     const price = p.price != null
