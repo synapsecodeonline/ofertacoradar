@@ -80,7 +80,7 @@ function keywords(q) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter(w => w.length >= 3 && !STOP.has(w))
+    .filter(w => (w.length >= 3 || /\d/.test(w)) && !STOP.has(w))
     .slice(0, 5);
 }
 

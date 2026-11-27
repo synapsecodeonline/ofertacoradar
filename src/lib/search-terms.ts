@@ -10,6 +10,20 @@ const STOP = new Set([
   "a", "o", "as", "os", "um", "uma", "de", "da", "do", "das", "dos",
   "e", "em", "no", "na", "nos", "nas", "para", "pra", "com", "sem",
   "por", "ao", "aos", "à", "às", "the", "and",
+  // palavras de intencao/pergunta PT — "tem" casava substring de
+  // "sistema"/"item" e contaminava a busca ("tem celular" -> ar
+  // condicionado). Stopword aqui vale pro site E pro /api/search.
+  "tem", "ter", "tenho", "ha", "sao", "ser", "esta", "estao", "foi",
+  "sou", "faz", "quero", "queria", "gostaria", "pode", "podem",
+  "consigo", "consegue", "comprar", "vende", "vendem", "existe",
+  "achei", "acho", "mais", "menos", "muito", "pouco", "melhor",
+  "pior", "qual", "quais", "como", "onde", "quando", "porque",
+  "quanto", "quantos", "quantas", "este", "esta", "esse", "essa",
+  "isso", "meu", "minha", "seu", "sua", "voce", "voces", "vc",
+  "oi", "ola", "bom", "boa", "dia", "tarde", "noite", "tudo",
+  "bem", "ai", "aqui", "la", "ja", "ainda", "so", "ate", "tb",
+  "tbm", "apenas", "tipo", "coisa", "coisas", "gente", "favor",
+  "blz", "ok", "sim", "nao", "nem", "se", "pra", "pro",
 ]);
 
 const STRIP = /[\u0300-\u036f]/g;
@@ -26,7 +40,8 @@ export function searchTerms(q: string): string[] {
   const seen = new Set<string>();
   for (const raw of q.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
     const t = raw.trim();
-    if (t.length < 2 || STOP.has(t) || seen.has(t)) continue;
+    // STOP e comparado sem acento ("têm" -> "tem")
+    if (t.length < 2 || STOP.has(t) || STOP.has(unaccent(t)) || seen.has(t)) continue;
     seen.add(t);
     out.push(t);
     if (out.length >= 6) break;
