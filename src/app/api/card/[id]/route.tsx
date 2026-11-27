@@ -22,6 +22,13 @@ const imgCache = new Map<string, { uri: string; exp: number }>();
 const IMG_CACHE_TTL = 6 * 3600_000;
 const IMG_CACHE_MAX = 400;
 
+// Cache do PNG renderizado (bot do chat e kit geravam o card do
+// zero a cada request — 2-5s de satori+sharp). Chave id:size,
+// invalida junto se o produto mudar (updatedAt na chave).
+const cardCache = new Map<string, { buf: Buffer; ct: string; exp: number }>();
+const CARD_CACHE_TTL = 3600_000;
+const CARD_CACHE_MAX = 300;
+
 // Baixa a imagem com UA de browser (CDNs de loja bloqueiam fetch
 // "pelado") e devolve data URI num formato que o next/og entende.
 // WebP/AVIF/etc sao convertidos p/ PNG via sharp — o renderer do
@@ -144,9 +151,22 @@ export async function GET(
       merchant: true,
       couponCode: true,
       externalId: true,
+      updatedAt: true,
     },
   });
   if (!product) return new Response("Produto nao encontrado", { status: 404 });
+
+  const cacheKey = `${product.id}:${size}:${product.updatedAt.getTime()}`;
+  // requireImage=1 nunca serve cache — o kit usa isso p/ validar
+  // que ha foto de verdade (card cacheado poderia esconder produto
+  // sem imagem).
+  const cachedCard = cardCache.get(cacheKey);
+  if (!requireImage && cachedCard && cachedCard.exp > Date.now()) {
+    return new Response(new Uint8Array(cachedCard.buf), {
+      status: 200,
+      headers: { "Content-Type": cachedCard.ct, "Cache-Control": "public, max-age=300" },
+    });
+  }
 
   // imageUrl nem sempre e imagem de verdade — feed ja mandou URL de
   // pagina HTML (ex.: pcyes.com.br/produto). next/og quebra com 502
@@ -486,5 +506,15 @@ export async function GET(
       `attachment; filename="oferta-${product.id}-${size}.png"`,
     );
   }
-  return new Response(image.body, { status: 200, headers });
+  const outBuf = Buffer.from(await new Response(image.body).arrayBuffer());
+  if (cardCache.size >= CARD_CACHE_MAX) {
+    const oldest = cardCache.keys().next().value;
+    if (oldest) cardCache.delete(oldest);
+  }
+  cardCache.set(cacheKey, {
+    buf: outBuf,
+    ct: headers.get("content-type") ?? "image/png",
+    exp: Date.now() + CARD_CACHE_TTL,
+  });
+  return new Response(new Uint8Array(outBuf), { status: 200, headers });
 }
