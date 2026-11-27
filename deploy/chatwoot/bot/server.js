@@ -12,6 +12,7 @@ const ACCOUNT_ID = process.env.CHATWOOT_ACCOUNT_ID || '1';
 const BOT_SECRET = process.env.CHATWOOT_BOT_SECRET || '';
 const OR_KEY = process.env.OPENROUTER_API_KEY || '';
 const OR_MODEL = process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free';
+const SITE_URL = (process.env.SITE_URL || 'https://ofertacoradar.com.br').replace(/\/$/, '');
 const MAX_HISTORY = 40;
 
 const SYSTEM_PROMPT = `Você é o assistente virtual do Ofertaço Radar, um site brasileiro de ofertas e comparador de preços.
@@ -24,6 +25,7 @@ Regras:
 - Ajude o cliente a encontrar ofertas, explicar como comprar pelo site, tirar dúvidas sobre cupons, frete, troca e devolução.
 - Se o cliente pedir para falar com um humano/atendente, diga que já vai transferir para a equipe e se coloque à disposição.
 - NUNCA invente preços, prazos ou promessas de desconto específicas que não estejam no histórico da conversa.
+- Quando o cliente perguntar por um produto/oferta específica, use os PRODUTOS DO CATÁLOGO incluídos no contexto (se houver) para responder com nome, preço e o link direto do produto. Só cite produtos listados ali — nunca invente produto, preço ou link.
 - Se não souber a resposta, seja honesto e ofereça buscar ajuda da equipe.`;
 
 const seen = new Set();
@@ -63,13 +65,41 @@ async function getMessages(displayId) {
   return Array.isArray(data) ? data : (data.payload || data.messages || []);
 }
 
-async function askLLM(history) {
+// Busca no catálogo do site (/api/search) — devolve um bloco de
+// contexto p/ a LLM com os produtos encontrados p/ a última msg.
+// Retorna '' se nada encontrado ou em caso de erro (nunca quebra o bot).
+async function catalogContext(query) {
+  const q = String(query || '').trim();
+  if (q.length < 3) return '';
+  try {
+    const res = await fetch(`${SITE_URL}/api/search?q=${encodeURIComponent(q.slice(0, 120))}`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return '';
+    const data = await res.json();
+    const items = (data.products || []).slice(0, 4);
+    if (!items.length) return '';
+    const lines = items.map(p => {
+      const price = p.price != null
+        ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
+        : 'consulte o site';
+      const off = p.discountPct ? ` (${Math.round(p.discountPct)}% off)` : '';
+      const store = p.merchant ? ` — ${p.merchant}` : '';
+      return `- ${p.title} | ${price}${off}${store} | link: ${SITE_URL}/produto/${p.id}`;
+    });
+    return `\n\nPRODUTOS DO CATÁLOGO (resultados reais para "${q}"):\n${lines.join('\n')}`;
+  } catch {
+    return '';
+  }
+}
+
+async function askLLM(history, context = '') {
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OR_KEY}` },
     body: JSON.stringify({
       model: OR_MODEL,
-      messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...history],
+      messages: [{ role: 'system', content: SYSTEM_PROMPT + context }, ...history],
       max_tokens: 250,
       temperature: 0.4,
     }),
@@ -120,7 +150,8 @@ async function handleIncoming(payload) {
   const last = chat[chat.length - 1];
   if (last.role === 'assistant') { log(`conv ${displayId}: última msg já é resposta, skip`); return; }
 
-  const reply = await askLLM(chat);
+  const context = await catalogContext(last.content);
+  const reply = await askLLM(chat, context);
   if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
   // Posta a resposta e CONFERE se virou mensagem de verdade — houve um

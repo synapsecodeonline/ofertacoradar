@@ -32,6 +32,9 @@ export async function POST(req: Request) {
 
     // IP excluido (STATS_EXCLUDE_IPS) — ex: IP publico de casa
     const userAgent = req.headers.get("user-agent");
+    if (process.env.PV_DEBUG_IP) {
+      console.log(`[pv] ip=${clientIp(req)} excluido=${isExcludedIp(req) || isExcludedUa(userAgent)} ua=${(userAgent ?? "").slice(0, 80)}`);
+    }
     if (isExcludedIp(req) || isExcludedUa(userAgent)) {
       return Response.json({ ok: true });
     }
