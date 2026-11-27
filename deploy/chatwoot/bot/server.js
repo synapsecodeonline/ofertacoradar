@@ -64,6 +64,20 @@ async function cwFetch(path, options = {}) {
   return res.json();
 }
 
+// Acende/apaga o "digitando..." que o widget mostra pro cliente.
+// Usa o token de USUARIO (CW_TOKEN) — o endpoint toggle_typing_status
+// exige usuário autenticado, o token do agent bot não tem permissão.
+async function setTyping(displayId, on) {
+  try {
+    await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_typing_status`, {
+      method: 'POST',
+      body: JSON.stringify({ typing_status: on ? 'on' : 'off' }),
+    });
+  } catch (e) {
+    log(`conv ${displayId}: typing ${on ? 'on' : 'off'} falhou: ${e.message}`);
+  }
+}
+
 async function getMessages(displayId) {
   const data = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`);
   return Array.isArray(data) ? data : (data.payload || data.messages || []);
@@ -295,70 +309,77 @@ async function handleIncoming(payload) {
   const last = chat[chat.length - 1];
   if (last.role === 'assistant') { log(`conv ${displayId}: última msg já é resposta, skip`); return; }
 
-  const found = await catalogContext(last.content);
-  // Com produtos no catalogo: resposta deterministica (RAG estrito —
-  // nunca deixa a LLM inventar preco/produto). Sem match forte mas
-  // com relacionados: sugere-os como tal. Sem nada: LLM responde.
-  const reply = found.items.length
-    ? productReply(last.content.slice(0, 60), found.items)
-    : found.related.length
-      ? relatedReply(last.content.slice(0, 60), found.related.slice(0, 3))
-      : await askLLM(chat, found.context);
-  if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
+  // Acende o "digitando..." no widget enquanto processa (busca no
+  // catálogo + LLM + cards) — o cliente vê que o bot está trabalhando.
+  await setTyping(displayId, true);
+  try {
+    const found = await catalogContext(last.content);
+    // Com produtos no catalogo: resposta deterministica (RAG estrito —
+    // nunca deixa a LLM inventar preco/produto). Sem match forte mas
+    // com relacionados: sugere-os como tal. Sem nada: LLM responde.
+    const reply = found.items.length
+      ? productReply(last.content.slice(0, 60), found.items)
+      : found.related.length
+        ? relatedReply(last.content.slice(0, 60), found.related.slice(0, 3))
+        : await askLLM(chat, found.context);
+    if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
-  // Anexa os CARDS dos produtos (renderizados pelo site, iguais aos
-  // do email) — até 3. Se o /api/card falhar, cai pra foto crua do
-  // primeiro produto; se nada, texto puro.
-  const cardItems = found.items.length ? found.items : found.related.slice(0, 3);
-  let images = [];
-  if (cardItems.length) {
-    const cardResults = await Promise.all(
-      cardItems.slice(0, 3).map(p => fetchCardImage(p.id))
-    );
-    images = cardResults.filter(Boolean);
-    if (!images.length) {
-      const raw = cardItems[0].imageUrl ? await fetchProductImage(cardItems[0].imageUrl) : null;
-      if (raw) images = [raw];
+    // Anexa os CARDS dos produtos (renderizados pelo site, iguais aos
+    // do email) — até 3. Se o /api/card falhar, cai pra foto crua do
+    // primeiro produto; se nada, texto puro.
+    const cardItems = found.items.length ? found.items : found.related.slice(0, 3);
+    let images = [];
+    if (cardItems.length) {
+      const cardResults = await Promise.all(
+        cardItems.slice(0, 3).map(p => fetchCardImage(p.id))
+      );
+      images = cardResults.filter(Boolean);
+      if (!images.length) {
+        const raw = cardItems[0].imageUrl ? await fetchProductImage(cardItems[0].imageUrl) : null;
+        if (raw) images = [raw];
+      }
     }
-  }
-  if (images.length) log(`conv ${displayId}: ${images.length} anexo(s) de produto`);
+    if (images.length) log(`conv ${displayId}: ${images.length} anexo(s) de produto`);
 
-  // Posta a resposta e CONFERE se virou mensagem de verdade — houve um
-  // caso (conv 96) em que o POST retornou 200 mas a mensagem nao foi
-  // gravada. Se nao aparecer em ~3s, tenta mais uma vez.
-  const postReply = (useImg) =>
-    useImg && images.length
-      ? postReplyWithImages(displayId, reply, images)
-      : fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-          body: JSON.stringify({ content: reply }),
-          signal: AbortSignal.timeout(30000),
-        });
+    // Posta a resposta e CONFERE se virou mensagem de verdade — houve um
+    // caso (conv 96) em que o POST retornou 200 mas a mensagem nao foi
+    // gravada. Se nao aparecer em ~3s, tenta mais uma vez.
+    const postReply = (useImg) =>
+      useImg && images.length
+        ? postReplyWithImages(displayId, reply, images)
+        : fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
+            body: JSON.stringify({ content: reply }),
+            signal: AbortSignal.timeout(30000),
+          });
 
-  let posted = false;
-  for (let attempt = 0; attempt < 2 && !posted; attempt++) {
-    const res = await postReply(attempt === 0);
-    if (!res.ok) {
-      log(`conv ${displayId}: POST reply ${res.status} (tentativa ${attempt + 1})`);
-      continue;
+    let posted = false;
+    for (let attempt = 0; attempt < 2 && !posted; attempt++) {
+      const res = await postReply(attempt === 0);
+      if (!res.ok) {
+        log(`conv ${displayId}: POST reply ${res.status} (tentativa ${attempt + 1})`);
+        continue;
+      }
+      await new Promise(r => setTimeout(r, 3000));
+      const msgs = await getMessages(displayId).catch(() => []);
+      posted = (msgs || []).some(m =>
+        (m.message_type === 1 || m.message_type === 'outgoing') &&
+        String(m.content || '') === reply
+      );
+      if (!posted) log(`conv ${displayId}: reply nao gravado (tentativa ${attempt + 1})`);
     }
-    await new Promise(r => setTimeout(r, 3000));
-    const msgs = await getMessages(displayId).catch(() => []);
-    posted = (msgs || []).some(m =>
-      (m.message_type === 1 || m.message_type === 'outgoing') &&
-      String(m.content || '') === reply
-    );
-    if (!posted) log(`conv ${displayId}: reply nao gravado (tentativa ${attempt + 1})`);
+    if (!posted) { log(`conv ${displayId}: FALHOU gravar resposta`); return; }
+    // Conversa nova do widget nasce "pending" e fica invisivel no filtro
+    // "Open" padrao do inbox — abre depois que o bot responde.
+    await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
+      method: 'POST',
+      body: JSON.stringify({ status: 'open' }),
+    }).catch(() => {});
+    log(`conv ${displayId}: respondeu (${reply.length} chars)`);
+  } finally {
+    await setTyping(displayId, false);
   }
-  if (!posted) { log(`conv ${displayId}: FALHOU gravar resposta`); return; }
-  // Conversa nova do widget nasce "pending" e fica invisivel no filtro
-  // "Open" padrao do inbox — abre depois que o bot responde.
-  await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
-    method: 'POST',
-    body: JSON.stringify({ status: 'open' }),
-  }).catch(() => {});
-  log(`conv ${displayId}: respondeu (${reply.length} chars)`);
 }
 
 // Conecta o Agent Bot a TODAS as inboxes da conta (widget, whatsapp,
