@@ -63,6 +63,9 @@
       chatwoot, scrapers): PC desligado/sem internet = site fora do ar.
       Arquitetura pronta pra replicar (compose files + tunnel); avaliar VPS
       antes ou logo após o lançamento conforme o tráfego.
+- [ ] **SITE_HEALTHCHECK_URL** — `scripts/site-health.sh` (cron */5min) já
+      está no ar mas é no-op até criar um check no healthchecks.io e
+      preencher a URL no `.env` (mesmo formato do KIT_HEALTHCHECK_URL).
 
 ## 📈 SEO / crescimento (backlog)
 
