@@ -37,8 +37,11 @@
       `image_link`, títulos sem texto promocional, descrição ≤2500). Aguardar
       reprocessamento do Google (dias). Se persistir reprovação por
       "site de afiliados", é limitação do modelo — não corrigível por feed.
-- [ ] **Dados legais** — política de privacidade no ar, mas sem razão
-      social/CNPJ; política de devolução/troca também pendente de revisão.
+- [x] ~~**Dados legais — razão social/CNPJ**~~ — TIAGO DE SOUZA MARQUES
+      RODRIGUES TECNOLOGIA DA INFORMACAO LTDA, CNPJ 64.146.787/0001-87
+      publicado no footer (todas as páginas) e nas duas políticas
+      (nov/2026). Revisão jurídica das políticas segue recomendada, mas
+      o site está identificado.
 
 ## 🔧 Melhorias técnicas pendentes
 

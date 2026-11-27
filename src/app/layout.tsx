@@ -2,7 +2,13 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
-import { SITE_NAME, SITE_TAGLINE, siteUrl } from "@/lib/site";
+import {
+  SITE_NAME,
+  SITE_TAGLINE,
+  COMPANY_NAME,
+  COMPANY_CNPJ,
+  siteUrl,
+} from "@/lib/site";
 import { IconInstagram, IconTag } from "@/components/Icons";
 import ThemeToggle from "@/components/ThemeToggle";
 import HashLink from "@/components/HashLink";
@@ -240,8 +246,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </div>
             <div className="flex flex-col gap-2 text-xs text-zinc-400">
               <p>
-                © {new Date().getFullYear()} {SITE_NAME}. Todos os direitos
-                reservados.
+                © {new Date().getFullYear()} {COMPANY_NAME} — CNPJ{" "}
+                {COMPANY_CNPJ}. Todos os direitos reservados.
               </p>
               <p>{SITE_TAGLINE}.</p>
             </div>

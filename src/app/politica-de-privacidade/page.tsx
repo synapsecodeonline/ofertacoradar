@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SITE_NAME } from "@/lib/site";
+import { SITE_NAME, COMPANY_NAME, COMPANY_CNPJ } from "@/lib/site";
 
 export const dynamic = "force-static";
 
@@ -30,6 +30,9 @@ export default function PoliticaPrivacidadePage() {
             lojas parceiras com links de afiliado. Esta política explica quais
             dados tratamos e como, em conformidade com a LGPD (Lei
             13.709/2018).
+          </p>
+          <p className="mt-2">
+            O site é operado por {COMPANY_NAME}, CNPJ {COMPANY_CNPJ}.
           </p>
         </section>
 
@@ -145,7 +148,8 @@ export default function PoliticaPrivacidadePage() {
           </h2>
           <p>
             Dúvidas sobre privacidade ou dados pessoais: entre em contato
-            pelos canais oficiais do {SITE_NAME}.
+            pelos canais oficiais do {SITE_NAME} ou diretamente com {COMPANY_NAME}
+            (CNPJ {COMPANY_CNPJ}).
           </p>
         </section>
       </div>

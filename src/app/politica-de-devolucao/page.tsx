@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SITE_NAME } from "@/lib/site";
+import { SITE_NAME, COMPANY_NAME, COMPANY_CNPJ } from "@/lib/site";
 
 export const dynamic = "force-static";
 
@@ -30,6 +30,9 @@ export default function PoliticaDevolucaoPage() {
             lojas parceiras (como Amazon, Mercado Livre, Lomadee e outras). Ao
             clicar em uma oferta, você é direcionado para o site da loja
             vendedora, onde a compra é finalizada diretamente com ela.
+          </p>
+          <p className="mt-2">
+            O {SITE_NAME} é operado por {COMPANY_NAME}, CNPJ {COMPANY_CNPJ}.
           </p>
         </section>
 

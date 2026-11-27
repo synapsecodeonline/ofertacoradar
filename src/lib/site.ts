@@ -7,3 +7,6 @@ export function siteUrl(): string {
 
 export const SITE_NAME = "Ofertaço Radar";
 export const SITE_TAGLINE = "Radar de Ofertas";
+export const COMPANY_NAME =
+  "TIAGO DE SOUZA MARQUES RODRIGUES TECNOLOGIA DA INFORMACAO LTDA";
+export const COMPANY_CNPJ = "64.146.787/0001-87";
