@@ -61,7 +61,9 @@ async function cwFetch(path, options = {}) {
     signal: AbortSignal.timeout(30000),
   });
   if (!res.ok) throw new Error(`Chatwoot ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return res.json();
+  const text = await res.text();
+  if (!text) return {};
+  try { return JSON.parse(text); } catch { return {}; }
 }
 
 // Acende/apaga o "digitando..." que o widget mostra pro cliente.
@@ -99,12 +101,28 @@ function keywords(q) {
 }
 
 async function searchProducts(q) {
-  const res = await fetch(`${SITE_URL}/api/search?q=${encodeURIComponent(q.slice(0, 120))}`, {
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) return { products: [], suggestions: [] };
-  const data = await res.json();
-  return { products: data.products || [], suggestions: data.suggestions || [] };
+  // 1 retry em erro de rede/5xx/429 — o túnel/cloudflare falha
+  // esporadicamente e uma busca vazia derruba o bot pro caminho da LLM.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(`${SITE_URL}/api/search?q=${encodeURIComponent(q.slice(0, 120))}`, {
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return { products: data.products || [], suggestions: data.suggestions || [] };
+      }
+      if (res.status !== 429 && res.status < 500) {
+        log(`search "${q}": HTTP ${res.status}`);
+        return { products: [], suggestions: [] };
+      }
+      log(`search "${q}": HTTP ${res.status} (retry)`);
+    } catch (e) {
+      log(`search "${q}": ${e.message} (retry)`);
+    }
+    await new Promise(r => setTimeout(r, 400));
+  }
+  return { products: [], suggestions: [] };
 }
 
 // Busca no catálogo do site (/api/search) — devolve um bloco de
@@ -137,6 +155,7 @@ async function catalogContext(query) {
     for (const p of r.suggestions.slice(0, 2)) push(p, related);
     if (items.length >= 6) break;
   }
+  log(`catalogo "${q}": ${items.length} fortes, ${related.length} relacionados`);
   if (!items.length && !related.length) return { context: '', items: [], related: [] };
   const strongItems = items.length ? items : [];
   const offerItems = strongItems.length ? strongItems : related.slice(0, 3);
