@@ -40,37 +40,71 @@ export async function GET(
 
   // registra o clique em background, pulando admin logado e bots.
   // Nao atrasa o redirect.
+  // Hits filtrados (bot/IP excluido/UA excluido/opt-out/admin) NAO viram
+  // Click/Event normal — mas gravam Event "click_filtered:{motivo}" para
+  // forense: uma compra de afiliado sem clique visivel pode ser explicada
+  // (ex.: navegador interno do WhatsApp antes do fix do bots.ts).
   after(async () => {
     const userAgent = request.headers.get("user-agent");
-    if (isBot(userAgent)) return;
-    // IP excluido (STATS_EXCLUDE_IPS) — ex: IP publico de casa
-    if (isExcludedIp(request)) return;
-    // UA excluido (STATS_EXCLUDE_UA) — ex: navegador do IG de um aparelho
-    if (isExcludedUa(userAgent)) return;
-    // dispositivo opt-out (/api/stats-off) — nao conta clique nem evento
-    if (request.cookies.get("stats_off")?.value === "1") return;
-    // admin logado (cookie admin_session) — nao conta proprio clique
-    if (hasAdminSession(request.headers.get("cookie"))) return;
+    const httpRef = request.headers.get("referer");
+    const sid = request.cookies.get("ocr_sid")?.value;
+    const srcParam = request.nextUrl.searchParams.get("src");
+
     // Atribuicao embutida no campo referer (sem coluna nova):
     // "referer_http|sid=..|src=..|utm_source=.." — permite saber de onde
     // veio o clique (pagina, campanha, sessao) sem mudar o schema.
     const parts: string[] = [];
-    const httpRef = request.headers.get("referer");
     if (httpRef) parts.push(httpRef.slice(0, 200));
-    const sid = request.cookies.get("ocr_sid")?.value;
     if (sid) parts.push(`sid=${sid.slice(0, 60)}`);
-    const srcParam = request.nextUrl.searchParams.get("src");
     if (srcParam) parts.push(`src=${srcParam.slice(0, 60)}`);
+    let utmSource: string | null = null;
+    let utmMedium: string | null = null;
+    let utmCampaign: string | null = null;
     try {
       const refUrl = httpRef ? new URL(httpRef) : null;
       for (const k of ["utm_source", "utm_medium", "utm_campaign"]) {
         const v = refUrl?.searchParams.get(k);
         if (v) parts.push(`${k}=${v.slice(0, 80)}`);
       }
+      utmSource = refUrl?.searchParams.get("utm_source")?.slice(0, 120) ?? null;
+      utmMedium = refUrl?.searchParams.get("utm_medium")?.slice(0, 120) ?? null;
+      utmCampaign =
+        refUrl?.searchParams.get("utm_campaign")?.slice(0, 120) ?? null;
     } catch {
       // referer invalido — ignora UTMs
     }
     const refererMeta = parts.join("|").slice(0, 480) || null;
+
+    let filterReason: string | null = null;
+    if (isBot(userAgent)) filterReason = "bot";
+    // IP excluido (STATS_EXCLUDE_IPS) — ex: IP publico de casa
+    else if (isExcludedIp(request)) filterReason = "ip";
+    // UA excluido (STATS_EXCLUDE_UA) — ex: navegador do IG de um aparelho
+    else if (isExcludedUa(userAgent)) filterReason = "ua";
+    // dispositivo opt-out (/api/stats-off) — nao conta clique nem evento
+    else if (request.cookies.get("stats_off")?.value === "1")
+      filterReason = "optout";
+    // admin logado (cookie admin_session) — nao conta proprio clique
+    else if (hasAdminSession(request.headers.get("cookie")))
+      filterReason = "admin";
+    if (filterReason) {
+      await prisma.event
+        .create({
+          data: {
+            type: `click_filtered:${filterReason}`,
+            productId: product.id,
+            sessionId: sid?.slice(0, 60) ?? null,
+            path: `/produto/${product.id}`,
+            referer: refererMeta,
+            userAgent: userAgent?.slice(0, 500) ?? null,
+            utmSource: utmSource ?? srcParam?.slice(0, 120) ?? null,
+            utmMedium,
+            utmCampaign,
+          },
+        })
+        .catch(() => {});
+      return;
+    }
     await prisma.click
       .create({
         data: {
@@ -83,18 +117,6 @@ export async function GET(
 
     // Evento estruturado (tabela Event) — fallback silencioso se ainda
     // nao migrada. Permite funil click -> sessao -> UTM por produto.
-    let utmSource: string | null = null;
-    let utmMedium: string | null = null;
-    let utmCampaign: string | null = null;
-    try {
-      const refUrl = httpRef ? new URL(httpRef) : null;
-      utmSource = refUrl?.searchParams.get("utm_source")?.slice(0, 120) ?? null;
-      utmMedium = refUrl?.searchParams.get("utm_medium")?.slice(0, 120) ?? null;
-      utmCampaign =
-        refUrl?.searchParams.get("utm_campaign")?.slice(0, 120) ?? null;
-    } catch {
-      // referer invalido
-    }
     await prisma.event
       .create({
         data: {
