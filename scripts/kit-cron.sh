@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Cron diario 8h: gera e envia o kit diario (4 ofertas com foto)
-# via Resend. Migrado do GitHub Actions (kit.yml) — la rodava no
-# banco ERRADO (Supabase legado); aqui usa o pg-site local.
-# flock evita execucoes sobrepostas.
+# via Resend, direto no pg-site local. flock evita execucoes
+# sobrepostas.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 

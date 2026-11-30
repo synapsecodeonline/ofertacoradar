@@ -9,7 +9,7 @@
 //   endsAt vencido      → produto removido (cupom/oferta expirada = obsoleto;
 //                          se a fonte reenviar com nova data, volta pelo upsert)
 //
-// Roda no workflow semanal (recategorize.yml) e manual:
+// Roda no cron semanal (recategorize-cron.sh) e manual:
 //   npm run retention
 import { prisma } from "../src/lib/db";
 import { purgeProducts } from "../src/lib/product-purge";

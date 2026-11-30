@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/db";
 import { siteUrl } from "@/lib/site";
 import { instagramCaption } from "@/lib/instagram";
-import { canonicalCategory } from "@/lib/categories";
 import type { Prisma } from "@prisma/client";
 
 export type KitItem = {
@@ -101,42 +100,6 @@ function toKitItem(p: KitProduct, c: number, site: string): KitItem {
 // sido clicado hoje para aparecer.
 const CLICK_WINDOW_DAYS = 7;
 
-// Pool tematico: varre os produtos elegiveis com maior desconto e
-// filtra pela categoria canonica. O pool geral ordena por cliques e
-// so pega o top — nichos (esporte, pets...) nunca apareciam no kit
-// diario e o tema da semana saía com a categoria errada.
-export async function getThemedPool(
-  cats: string[],
-  limit = 40,
-): Promise<KitItem[]> {
-  if (cats.length === 0) return [];
-  const dayAgo = new Date(Date.now() - CLICK_WINDOW_DAYS * 24 * 3_600_000);
-  const candidates = await prisma.product.findMany({
-    where: KIT_WHERE,
-    orderBy: { discountPct: "desc" },
-    take: 2500,
-    select: KIT_SELECT,
-  });
-  const ids = candidates.map((p) => p.id);
-  const clicks = await prisma.click.groupBy({
-    by: ["productId"],
-    where: { productId: { in: ids }, createdAt: { gte: dayAgo } },
-    _count: { _all: true },
-  });
-  const clickCount = new Map(clicks.map((c) => [c.productId, c._count._all]));
-  const site = siteUrl();
-
-  return candidates
-    .filter((p) => cats.includes(canonicalCategory(p.category)))
-    .map((p) => ({ p, clicks: clickCount.get(p.id) ?? 0 }))
-    .sort(
-      (a, b) =>
-        b.clicks - a.clicks || (b.p.discountPct ?? 0) - (a.p.discountPct ?? 0),
-    )
-    .slice(0, limit)
-    .map(({ p, clicks: c }) => toKitItem(p, c, site));
-}
-
 // Kit de ofertas para Instagram: mais clicadas nos ultimos 7 dias,
 // completando com maiores descontos. Compartilhado entre
 // /api/instagram/kit (JSON) e /admin/kit (pagina visual).
@@ -191,8 +154,8 @@ export async function getKitItemsByIds(ids: number[]): Promise<KitItem[]> {
     .map((p) => toKitItem(p, 0, site));
 }
 
-// Pool amplo para o kit diario: precisa cobrir varias categorias
-// para o cronograma semanal ter ofertas de cada tema.
+// Pool amplo para o kit diario: cobre o catalogo inteiro para a
+// selecao ter ofertas novas todos os dias (janela de exclusao de 14d).
 export function getInstagramPool(
   limit = 80,
 ): Promise<{ generatedAt: string; siteUrl: string; items: KitItem[] }> {

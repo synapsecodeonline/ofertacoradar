@@ -98,7 +98,7 @@ async function main() {
     return;
   }
   // Updates em lotes de 20 com retry por lote — sequencial puro
-  // estourava o tempo do job no GitHub Actions (~10k produtos).
+  // estourava o tempo do job (~10k produtos).
   const CHUNK = 20;
   let done = 0;
   let failed = 0;

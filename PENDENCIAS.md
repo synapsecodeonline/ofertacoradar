@@ -55,8 +55,8 @@
       permanecem por performance.
 - [ ] **~600 produtos em "outros"** — maioria banners de campanha sem sinal
       textual. Retorno decrescente; reavaliar só se incomodar.
-- [x] ~~**Recategorizar periodicamente**~~ — weekly no GitHub Actions
-      (`recategorize.yml`, dom 6h BRT).
+- [x] ~~**Recategorizar periodicamente**~~ — semanal no cron local
+      (`recategorize-cron.sh`, dom 6h).
 - [ ] **Rodízio de música do kit** — já existe via `music/*.mp3`; adicionar
       mais faixas conforme o gosto.
 - [ ] **Migração para VPS** — hoje TUDO roda no PC local (site, banco,

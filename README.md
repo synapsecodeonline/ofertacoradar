@@ -139,22 +139,16 @@ email com tudo pronto para postar — direto no `pg-site` local.
 > Healthcheck em healthchecks.io (`KIT_HEALTHCHECK_URL`) alerta se o
 > run não acontecer.
 
-### Cronograma semanal de temas
+### Seleção: kit misto (sem tema)
 
-| Dia | Tema | Categorias |
-|---|---|---|
-| Segunda | TECH & ELETRÔNICOS | eletronicos, celulares, informatica, games, tv-audio, fotografia, software |
-| Terça | CASA & DECORAÇÃO | casa-decoracao, decoracao, iluminacao, textil-cama, moveis, cozinha, eletro* |
-| Quarta | BELEZA & CUIDADOS | beleza, maquiagem, skincare, cabelo, perfumaria, saude, suplementos |
-| Quinta | MODA & ESTILO | moda-*, calcados*, bolsas-mochilas, acessorios-moda, oculos, joias, lingerie |
-| Sexta | ESPORTE & FITNESS | esporte-lazer, fitness, ciclismo, camping, esporte-infantil |
-| Sábado | MERCADO & LAR | supermercado, mercearia, limpeza-higiene, alimentos, pets, bebe, brinquedos |
-| Domingo | ACHADINHOS & SURPRESAS | ofertas (maiores descontos) |
+Desde nov/2026 o kit **não tem tema por dia** — todo dia sai uma
+mistura das melhores ofertas do catálogo inteiro ("OFERTAS DO DIA").
+O antigo cronograma semanal de temas foi removido.
 
 ### Conteúdo gerado
 
 - **Reel MP4** 1080×1920@30fps (~21s): intro com logo (`assets/logo.jpeg`)
-  + tema do dia, um clip por produto usando **o mesmo card story**
+  + título "OFERTAS DO DIA", um clip por produto usando **o mesmo card story**
   enviado no email (vídeo e imagem sempre condizentes), outro com CTA.
   Efeitos: degradê teal animado (`gradients`), Ken Burns, vinheta, grão,
   transições `xfade` fade 0.5s, barra de progresso verde, fonte
@@ -169,22 +163,17 @@ email com tudo pronto para postar — direto no `pg-site` local.
 
 ### Regras de seleção (o que garante qualidade)
 
-1. **Categoria canônica** (`src/lib/categories.ts`) ∈ tema do dia.
-2. **Título confirma o tema** (regex por tema) — falso positivo do
-   classificador não entra.
-3. **Veto de substantivo-produto** (esporte): "pijama de basquete" é
-   roupa, não esporte — o objeto vendido manda.
-4. **Desconto ≥ 10%** (`MIN_DISC`) — markdown de 3-5% não é oferta.
-5. **Sem repetição**: IDs e famílias (`familyKey`) enviados nos últimos
+1. **Desconto ≥ 10%** (`MIN_DISC`) — markdown de 3-5% não é oferta.
+2. **Score** = cliques 7d ×3 + marca conhecida +80 + loja conhecida +25
+   + desconto — o top do pool geral.
+3. **Sem repetição**: IDs e famílias (`familyKey`) enviados nos últimos
    14 dias são excluídos — persistido em **`ScriptState` (banco,
-   key `kit-sent`)** porque o Actions é efêmero; `kit-out/sent.json`
-   local é só fallback/migração. Janela relaxa 14→7→3 se o tema
-   tiver <2 ofertas frescas. Fallback honesto: tema vazio →
-   "achadinhos" com aviso no email. Embaralho dentro do top-14 por
-   score (cliques 7d ×3 + marca conhecida +80 + loja conhecida +25 +
-   desconto) para variar sem perder qualidade.
-6. **Família dedup**: variações de cor/tamanho do mesmo produto viram 1.
-7. **Auditoria**: cada run grava `kit-out/audit-AAAA-MM-DD.json` com
+   key `kit-sent`)**; `kit-out/sent.json` local é só
+   fallback/migração. Janela relaxa 14→7→3 se o pool tiver <2 ofertas
+   frescas. Se faltar item, um pool profundo (400) completa o kit.
+4. **Família dedup**: variações de cor/tamanho do mesmo produto viram 1.
+5. **Diversidade de fonte**: máx. 2 itens por fonte (ML/Amazon/Lomadee…).
+6. **Auditoria**: cada run grava `kit-out/audit-AAAA-MM-DD.json` com
    score, cliques, boosts e janela de exclusão de cada item —
    responde "por que saiu isso?" sem consultar o banco.
 
@@ -200,8 +189,8 @@ pontas apenas.
 ### Testes manuais
 
 ```bash
-npm run kit:daily                    # gera e envia com o tema de hoje
-KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
+npm run kit:daily                    # gera e envia o kit do dia
+npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 ```
 
 ---
@@ -294,8 +283,7 @@ KIT_THEME_DAY=1 npm run kit:daily    # força tema (0=dom ... 6=sáb)
 | `KIT_EMAIL` | kit | destinatário(s) do kit (vírgula separa vários) |
 | `RESEND_FROM` | não | remetente (default `onboarding@resend.dev`) |
 | `KIT_MUSIC_URL` / `KIT_MUSIC_URLS` | não | faixa(s) remota(s) de música do reel (vírgula separa; `music/*.mp3` locais têm prioridade) |
-| `KIT_THEME_DAY` | não | força tema do kit em testes (0=dom … 6=sáb) |
-| `KIT_HEALTHCHECK_URL` | kit | ping healthchecks.io — alerta se o kit não rodar (Actions) |
+| `KIT_HEALTHCHECK_URL` | kit | ping healthchecks.io — alerta se o kit não rodar (cron local) |
 
 \* O sync incremental de Lomadee exige `LOMADEE_API_KEY`; `FEED_URL` só no sync manual.
 

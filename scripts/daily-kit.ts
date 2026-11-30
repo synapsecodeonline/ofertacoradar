@@ -22,50 +22,18 @@ import { join } from "node:path";
 import {
   getInstagramPool,
   getKitItemsByIds,
-  getThemedPool,
   type KitItem,
 } from "../src/lib/instagramKit";
 import { formatPrice } from "../src/lib/format";
-import { canonicalCategory } from "../src/lib/categories";
 import { KNOWN_BRANDS } from "../src/lib/brands";
 import { prisma } from "../src/lib/db";
 
-// Cronograma semanal: cada dia tem um tema que guia a selecao das
-// ofertas e o texto do reel/email. getDay(): 0=dom ... 6=sab.
-// titleRe: o classificador do catalogo tem falsos positivos ("pasta
-// com elastico" virou fitness por causa da palavra "elastico").
-// Para o kit, o item so conta pro tema se a CATEGORIA canonica bater
-// E o titulo tiver palavra do tema — imagem tem que condizer.
-const TECH_RE = /celular|smartphone|iphone|galaxy|xiaomi|motorola|notebook|laptop|tablet|ipad|smartwatch|fone|headphone|airpods|smart ?tv|\btv\b|soundbar|caixa de som|home theater|c[aâ]mera|camera|gopro|drone|console|playstation|ps[45]|xbox|nintendo|switch|informatica|computador|pc gamer|monitor|teclado|mouse|ssd|hd externo|power ?bank|carregador|projetor|kindle|echo dot/i;
-const CASA_RE = /sof[aá]|mesa|cadeira|cama|travesseiro|almofada|cortina|tapete|guarda-roupa|rack|estante|ba[uú]|closet|cozinha|panela|frigideira|assadeira|pote|organiza|lumin[aá]ria|abajur|geladeira|fog[aã]o|micro-ondas|air fryer|fritadeira|ventilador|climatizador|umidificador|purificador|cafeteira|liquidificador|batedeira|processador|arrodeira|jogo americano|toalha|cobertor|edredom|len[cç]ol|manta/i;
-const BELEZA_RE = /skincare|serum|s[ií]rico|hidratante|maquiagem|batom|base|m[aá]scara|rimel|delineador|blush|corretivo|primer|shampoo|condicionador|progressiva|cronograma capilar|perfume|col[oô]nia|desodorante|protetor solar|vitamina|suplemento|col[aá]geno|whey|creatina|espelho|pincel|esponja|repelente/i;
-const MODA_RE = /vestido|blusa|cal[cç]a|saia|shorts|bermuda|moletom|jaqueta|camisa|camiseta|regata|conjunto|biqu[ií]ni|sung[aã]|cal[cç]ado|t[eê]nis|sapato|sand[aá]lia|chinelo|rasteirinha|scarpin|bota|coturno|papete|bolsa|mochila|carteira|pochete|[oó]culos|rel[oó]gio|joia|brinco|colar|pulseira|anel|lingerie|suti[aã]|calcinha|cueca|pijama|body|cropped|sueter|cardigan|tricot|camisola|casaco|blazer|colete|macac[aã]o|jardineira|legging|necessaire|mala/i;
-const ESP_RE = /futebol|futsal|society|basquete|v[oô]lei|handebol|t[eê]nis|badminton|squash|frescobol|h[oó]quei|rugby|boxe|jiu.?jitsu|\bmma\b|crossfit|calistenia|street workout|\bgym\b|academia|fitness|muscula[cç][aã]o|gin[aá]stica|yoga|pilates|corrida|maratona|ciclismo|bike|bicicleta|camping|trilha|pesca|ca[cç]a|nata[cç][aã]o|spinning|el[ií]ptico|esteira|halter|anilha|supino|rosca|leg press|crossover|remada|crucifixo|agachamento|hip thrust|gl[uú]teo|b[ií]ceps|tr[ií]ceps|panturrilha|abdomen|\bcore\b|whey|creatina|bcaa|glutamina|pr[eé]-?treino|termog[eê]nico|albumina|col[aá]geno|meião|meirao|meia de compress|camiseta dry|regata dry|short dry|bermuda cyclist|top fitness|squeeze|garrafa t[eé]rmica|mochila de hidrata|corda de pular|faixa el[aá]stica|luva de academia|luva de treino|protetor bucal|capacete|joelheira|cotoveleira|bola de|raquete|chuteira|caneleira|rede de|cesta de basquete|tapete de yoga|colchonete|kettlebell|saco de pancada|botas de trilha|barraca|saco de dormir|lanterna|filtro de [aá]gua|pote tr[eê]mico|headband|bra[cç]adeira/i;
-const MERCADO_RE = /supermercado|arroz|feij[aã]o|a[cç][uú]car|caf[eé]|macarr[aã]o|a[z]eite|[oó]leo|detergente|sab[aã]o|sapon[aá]ceo|desinfetante|[aá]gua sanit|limpeza|pano de ch[aã]o|saco de lixo|papel higi[eê]nico|guardanapo|fralda|len[cç]o umedecido|wipes|pet|cachorro|gato|racao|r[aç][aã]o|coleira|arranhador|areia de gato|petisco|mam[aadeira]|chupeta|biber[oó]n|pur[eé] de frutas|maionese|ketchup|mostarda|molho|tempero|especiaria|farinha|fermento|chocolate|bombom|biscoito|bolacha|gelatina|achocolatado|leite|iogurte|queijo|presunto|manteiga|margarina|doce de leite|leite condensado|pa[cç]oca|pipoca|amendoim|castanha|nozes|granola|aveia|goma de mascar|chiclete|balinha|salgadinho|snack|cebola|alho|batata|cenoura|tomate|abobrinha|berinjela|quiabo|abacate|banana|ma[cç][aã]|laranja|lim[aã]o|morango|uva|melancia|mam[aã]o|p[eé] de moleque|wafer|oreo|bis/i;
-const TODOS_RE = /[\s\S]/;
-
-// Veto de substantivo-produto: mesmo que o titulo tenha palavra do
-// tema ("pijama DE BASQUETE"), o objeto vendido manda — pijama e
-// roupa, nao equipamento esportivo. So vale para o tema esporte;
-// os demais temas ja sao protegidos pela categoria canonica.
-const ESP_VETO =
-  /pijama|camisola|cueca|calcinha|suti[aã]|negligee|len[cç]ol|travesseiro|almofada|jogo de cama|edredom|cobertor|manta|cortina|tapete|panela|frigideira|jogo de panelas|talher|tabua de corte|detergente|sab[aã]o|sabonete|shampoo|condicionador|batom|rimel|base facial|perfume|col[oô]nia|desodorante|protetor solar|rem[eé]dio|comprimido|antibi[oó]tico|curativo|band.?aid|term[oô]metro|fralda|chupeta|mamadeira|biber[oô]n|absorvente|papel higi[eê]nico|esponja|vassoura|rodo|saco de lixo|pano de ch[aã]o|[aá]gua sanit|desinfetante|sapato|scarpin|rasteirinha|chinelo|papete|coturno|salto|sapatenis|mochila escolar|caderno|caneta|marca.?texto|estojo|lancheira|agenda|planner|papelaria|livro|quadrinho|jogo de tabuleiro|boneco|barbie|lego|pel[uú]cia|funko|vestido|saia|blusa|camisa social|terno/i;
-
-const THEMES: Record<number, { nome: string; sub: string; cats: string[]; re: RegExp; veto?: RegExp }> = {
-  1: { nome: "TECH & ELETRÔNICOS", sub: "Celulares, games, informática e gadgets", cats: ["eletronicos", "celulares", "informatica", "games", "tv-audio", "fotografia", "software", "eletronicos-infantil"], re: TECH_RE },
-  2: { nome: "CASA & DECORAÇÃO", sub: "Móveis, cozinha, eletro e organização", cats: ["casa-decoracao", "decoracao", "iluminacao", "textil-cama", "moveis", "cozinha", "eletrodomesticos", "eletro-cocina", "eletro-limpeza", "climatizacao", "organizacao"], re: CASA_RE },
-  3: { nome: "BELEZA & CUIDADOS", sub: "Skincare, maquiagem, cabelo e saúde", cats: ["beleza", "maquiagem", "skincare", "cabelo", "perfumaria", "saude", "suplementos", "beleza-infantil"], re: BELEZA_RE },
-  4: { nome: "MODA & ESTILO", sub: "Roupas, calçados, bolsas e acessórios", cats: ["moda-feminina", "moda-masculina", "moda-infantil", "calcados", "calcados-infantil", "bolsas-mochilas", "acessorios-moda", "oculos", "joias-relogios", "moda-praia", "moda-praia-infantil", "lingerie", "vestidos", "calcas", "blusas"], re: MODA_RE },
-  5: { nome: "ESPORTE & FITNESS", sub: "Academia, ciclismo, camping e lazer", cats: ["esporte-lazer", "fitness", "ciclismo", "camping", "esporte-infantil"], re: ESP_RE, veto: ESP_VETO },
-  6: { nome: "MERCADO & LAR", sub: "Supermercado, pets, bebê e limpeza", cats: ["supermercado", "mercearia", "limpeza-higiene", "alimentos-bebidas", "pets", "bebe", "brinquedos"], re: MERCADO_RE },
-  0: { nome: "ACHADINHOS & SURPRESAS", sub: "Os maiores descontos do momento, de tudo", cats: ["ofertas"], re: TODOS_RE },
-};
-
-const DIAS = ["DOMINGO", "SEGUNDA", "TERÇA", "QUARTA", "QUINTA", "SEXTA", "SÁBADO"];
-
-function themeOf(d = new Date()) {
-  return { dia: DIAS[d.getDay()], ...THEMES[d.getDay()] };
-}
+// Kit diario SEM tema: todo dia sai uma mistura das melhores ofertas
+// do catalogo (o antigo "cronograma semanal de temas" foi removido em
+// nov/2026 — o publico preferia variedade a nicho por dia).
+const KIT_NOME = "OFERTAS DO DIA";
+const KIT_SUB =
+  "Os maiores descontos verificados, de todas as categorias";
 
 // Chave de familia: tira variacoes de cor/tamanho/modelo para não
 // encher o kit com o mesmo produto em 4 versoes (ex: 10 meiões).
@@ -86,9 +54,8 @@ function familyKey(title: string): string {
 // Memoria de enviados: produtos que ja sairam no kit nos ultimos
 // N dias nao podem repetir — cada email tem que trazer ofertas novas
 // (sem isso, os mesmos top-clicados sairiam todo dia).
-// Persistida em ScriptState (banco) porque o kit roda em ambiente
-// efemero (GitHub Actions) — sent.json local se perderia a cada run.
-// kit-out/sent.json continua como fallback/migracao da era local.
+// Persistida em ScriptState (banco) — kit-out/sent.json local fica
+// so como fallback/migracao.
 // (SENT_FILE e declarado junto de OUT_DIR, mais abaixo.)
 const SENT_KEEP_DAYS = 14;
 const SENT_KEY = "kit-sent";
@@ -132,8 +99,8 @@ async function loadSent(): Promise<SentBook> {
   } catch {
     /* banco indisponivel — cai para o arquivo local */
   }
-  // Sem registro no banco: migra o sent.json local (historico da
-  // era pre-Actions) para nao repetir produtos dos ultimos 14 dias.
+  // Sem registro no banco: migra o sent.json local (historico antigo)
+  // para nao repetir produtos dos ultimos 14 dias.
   const file = readSentFile();
   if (Object.keys(file).length > 0) {
     try {
@@ -194,9 +161,9 @@ async function recordSent(items: KitItem[]) {
   }
 }
 
-// Seleciona itens do tema do dia — APENAS os verificados por
-// categoria+titulo (o kit nunca mistura tema com oferta aleatoria).
-// Dedup por familia evita 4 versoes do mesmo produto (ex: meião).
+// Selecao mista (sem tema): melhores ofertas do pool geral.
+// Dedup por familia evita 4 versoes do mesmo produto (ex: meião);
+// `skip` permite excluir ids/familias ja escolhidos (refill).
 // Piso de desconto para o kit: abaixo de 10% nao e "oferta" para o
 // publico (markdown de 3-5% parece preco normal). O pool geral
 // (KIT_WHERE) aceita >0 para o admin; o kit diario exige >=10.
@@ -232,7 +199,8 @@ function kitScore(it: KitItem) {
 // Diversidade de fonte: no maximo MAX_PER_SOURCE itens do mesmo
 // merchant-source entre os n escolhidos — um kit com 4 ML parece
 // catalogo de uma loja so e nao mostra a variedade do agregador.
-// Se o tema so tiver uma fonte, completa com ela (kit menor > vazio).
+// Se houver menos fontes que vagas, completa com repeticao (kit
+// menor > vazio).
 const MAX_PER_SOURCE = 2;
 function pickDiverse<T>(
   sorted: T[],
@@ -264,27 +232,22 @@ function pickDiverse<T>(
   return picked;
 }
 
-function pickForTheme(items: KitItem[], theme: ReturnType<typeof themeOf>, n = 4) {
-  const match = items
-    .filter(
-      (it) =>
-        hasRealDiscount(it) &&
-        theme.cats.includes(canonicalCategory(it.category)) &&
-        theme.re.test(it.title) &&
-        !theme.veto?.test(it.title),
-    )
+function pickMixed(
+  items: KitItem[],
+  n = 4,
+  skip?: (it: KitItem) => boolean,
+) {
+  const sorted = items
+    .filter((it) => hasRealDiscount(it) && !skip?.(it))
     .sort((a, b) => kitScore(b) - kitScore(a));
   const seen = new Set<string>();
-  const diverse = match.filter((it) => {
+  const diverse = sorted.filter((it) => {
     const k = familyKey(it.title);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
   });
-  return {
-    items: pickDiverse(diverse, (it) => it.source, n),
-    matched: match.length,
-  };
+  return pickDiverse(diverse, (it) => it.source, n);
 }
 
 const require = createRequire(import.meta.url);
@@ -650,7 +613,7 @@ function assembleReel(
 // Cronograma de postagem — horarios de pico do publico de ofertas
 // no Brasil (almoco ~12h, fim de tarde ~18h, noite ~20-21h).
 function buildCronograma(items: KitItem[]): string {
-  const [a, b, c, d] = items;
+  const [, b, c, d] = items;
   const storyHour = [15, 18, 21, 21];
   const L: string[] = [
     "CRONOGRAMA DE POSTAGEM — Kit do dia",
@@ -758,67 +721,27 @@ async function withRetry<T>(
 
 async function main() {
   console.log("Gerando kit diario...");
-  // KIT_THEME_DAY (0-6) forca um tema — usado em testes para validar
-  // que o material de outro dia chega condizente.
-  const themeDay = process.env.KIT_THEME_DAY
-    ? Number(process.env.KIT_THEME_DAY)
-    : new Date().getDay();
-  const dia = DIAS[themeDay];
-  const theme = { dia, ...THEMES[themeDay] };
-  // Pool tematico busca direto no banco por categoria canonica —
-  // o pool geral (top por cliques/desconto) nao alcanca nichos.
-  const [pool, themedRaw] = await withRetry(() =>
-    Promise.all([getInstagramPool(80), getThemedPool(theme.cats, 120)]),
-  );
-  // Pool tematico traz falsos positivos do classificador — so
-  // entram os que o titulo confirma o tema.
-  const themed = themedRaw.filter(
-    (it) => hasRealDiscount(it) && theme.re.test(it.title),
-  );
-  const seen = new Set<number>();
-  const base = [...themed, ...pool.items].filter(
-    (it) => hasRealDiscount(it) && !seen.has(it.id) && seen.add(it.id),
-  );
+  // Kit misto: pool geral (top por cliques/desconto de TODO o
+  // catalogo) — sem tema do dia desde nov/2026.
+  const pool = await withRetry(() => getInstagramPool(80));
+  const base = pool.items.filter(hasRealDiscount);
 
   // Rotacao: exclui IDs E familias enviadas nos ultimos 14 dias —
-  // o mesmo produto nao pode voltar por outra fonte/ID. Se o tema
+  // o mesmo produto nao pode voltar por outra fonte/ID. Se o pool
   // apertar, relaxa a janela (14 -> 7 -> 3), mas NUNCA zera: produto
   // repetido queima a confianca do email.
   const sent = await loadSent();
-  let picked = { items: [] as KitItem[], matched: 0 };
+  let items: KitItem[] = [];
   let winUsed = SENT_KEEP_DAYS;
   for (const win of [14, 7, 3]) {
     winUsed = win;
     const excl = sentWithin(sent, win);
-    const poolNow = base.filter((it) => !isSent(excl, it));
-    picked = pickForTheme(poolNow, theme, 4);
-    if (picked.matched >= 2) break;
+    items = pickMixed(base, 4, (it) => isSent(excl, it));
+    if (items.length >= 2) break;
   }
-  let items = picked.items;
 
-  // Se o tema do dia tem menos de 2 ofertas no catalogo, e melhor
-  // ser honesto: vira "achadinhos" (maiores descontos) em vez de
-  // rotular almofada como "esporte". Tambem respeita a rotacao.
-  const matched = picked.matched;
-  let themeUsed = theme;
-  let themeNote = "";
-  if (matched < 2) {
-    themeUsed = { dia, ...THEMES[0] };
-    const excl = sentWithin(sent, SENT_KEEP_DAYS);
-    // Sem plano B que ignore a exclusão: se houver menos de 2 ofertas
-    // novas, o kit sai menor — repetir produto e pior que kit curto.
-    items = pickDiverse(
-      pool.items
-        .filter((it) => hasRealDiscount(it) && !isSent(excl, it))
-        .sort((a, b) => kitScore(b) - kitScore(a)),
-      (it) => it.source,
-      4,
-    );
-    themeNote = `Hoje havia poucas ofertas de ${theme.nome} — mandamos os maiores descontos gerais. `;
-    console.log(`Tema ${theme.nome} com ${matched} ofertas — usando ACHADINHOS.`);
-  }
   // --ids=1,2,3,4 forca itens especificos (reenvio de kit ja montado,
-  // ignora tema/rotacao — uso manual).
+  // ignora rotacao — uso manual).
   const idsArg = process.argv
     .find((a) => a.startsWith("--ids="))
     ?.split("=")[1];
@@ -832,68 +755,26 @@ async function main() {
   // quando o top ja saiu nos kits anteriores, o kit encolhia (ja saiu
   // com 1 oferta = 2 imagens). Se faltar item, busca um pool profundo
   // e completa respeitando a MESMA exclusao de ids/familias.
-  // COM TEMA: o refill tambem tem que ser do tema — completar com
-  // produto aleatorio foi o que mandou fone de ouvido num kit de
-  // beleza. So o tema generico (ACHADINHOS) usa o pool geral.
-  const genericTheme = themeUsed.re === TODOS_RE;
-  // Dinamico: le themeUsed na hora da chamada — o fallback p/ ACHADINHOS
-  // abaixo troca o tema e o reserve precisa respeitar o tema final.
-  const inThemeUsed = (it: KitItem) =>
-    themeUsed.re === TODOS_RE ||
-    (themeUsed.cats.includes(canonicalCategory(it.category)) &&
-      themeUsed.re.test(it.title) &&
-      !themeUsed.veto?.test(it.title));
-  let deepItems: KitItem[] = [];
-  let deepThemed: KitItem[] = [];
+  let deepPool: KitItem[] = [];
   if (!idsArg && items.length < 4) {
     const excl = sentWithin(sent, winUsed);
     const haveIds = new Set(items.map((it) => it.id));
     const haveFams = new Set(items.map((it) => familyKey(it.title)));
-    const candidates = genericTheme
-      ? ((deepItems = (await withRetry(() => getInstagramPool(400))).items),
-        deepItems)
-      : ((deepThemed = (await withRetry(() =>
-          getThemedPool(themeUsed.cats, 200),
-        )).filter(
-          (it) => hasRealDiscount(it) && inThemeUsed(it),
-        )),
-        deepThemed);
-    const refill = pickDiverse(
-      candidates
-        .filter(
-          (it) =>
-            hasRealDiscount(it) &&
-            !haveIds.has(it.id) &&
-            !haveFams.has(familyKey(it.title)) &&
-            !isSent(excl, it),
-        )
-        .sort((a, b) => kitScore(b) - kitScore(a)),
-      (it) => it.source,
+    deepPool = (await withRetry(() => getInstagramPool(400))).items;
+    const refill = pickMixed(
+      deepPool,
       4 - items.length,
+      (it) =>
+        haveIds.has(it.id) ||
+        haveFams.has(familyKey(it.title)) ||
+        isSent(excl, it),
     );
     if (refill.length > 0) {
       console.log(
-        `Kit com ${items.length} itens — completando com ${refill.length} ${genericTheme ? "do pool profundo" : "do pool tematico profundo"}.`,
+        `Kit com ${items.length} itens — completando com ${refill.length} do pool profundo.`,
       );
       items = [...items, ...refill];
     }
-  }
-
-  // Se o tema nao fechou 4 ofertas novas nem no pool profundo, o kit
-  // inteiro vira ACHADINHOS (rotulado no email) — melhor que mandar
-  // tema pela metade com produto aleatorio no meio.
-  if (!idsArg && items.length < 4 && !genericTheme) {
-    themeUsed = { dia, ...THEMES[0] };
-    const excl = sentWithin(sent, SENT_KEEP_DAYS);
-    items = pickDiverse(
-      pool.items
-        .filter((it) => hasRealDiscount(it) && !isSent(excl, it))
-        .sort((a, b) => kitScore(b) - kitScore(a)),
-      (it) => it.source,
-      4,
-    );
-    themeNote = `Hoje havia poucas ofertas de ${theme.nome} — mandamos os maiores descontos gerais. `;
-    console.log(`Tema ${theme.nome} sem 4 ofertas novas — usando ACHADINHOS.`);
   }
 
   // Garantia absoluta: TODO email tem EXATAMENTE 4 produtos e cada
@@ -906,15 +787,11 @@ async function main() {
     const cardKey = process.env.CRON_SECRET ?? "";
     const excl = sentWithin(sent, winUsed);
     const seenRes = new Set<number>();
-    const reserve = [...base, ...deepItems, ...deepThemed]
+    const reserve = [...base, ...deepPool]
       .filter((it) => {
         if (seenRes.has(it.id)) return false;
         seenRes.add(it.id);
-        return (
-          hasRealDiscount(it) &&
-          !isSent(excl, it) &&
-          inThemeUsed(it)
-        );
+        return hasRealDiscount(it) && !isSent(excl, it);
       })
       .sort((a, b) => kitScore(b) - kitScore(a));
 
@@ -989,11 +866,6 @@ async function main() {
     JSON.stringify(
       {
         date: new Date().toISOString(),
-        dia,
-        temaPedido: theme.nome,
-        temaUsado: themeUsed.nome,
-        fallbackTema: themeUsed.nome !== theme.nome,
-        matchedNoTema: matched,
         janelaExclusaoDias: winUsed,
         itens: kit.items.map((it) => ({
           id: it.id,
@@ -1030,10 +902,10 @@ async function main() {
       "intro",
       [
         { text: "OFERTAÇO RADAR", y: 800, style: "Big" },
-        { text: wrap(themeUsed.nome, 26).join("\\N"), y: 980, style: "Sub" },
+        { text: wrap(KIT_NOME, 26).join("\\N"), y: 980, style: "Sub" },
         // sub pode ter 40+ chars — sem wrap estourava a largura do
         // story e cortava nas bordas. Quebra em ate 2 linhas.
-        { text: wrap(themeUsed.sub.toUpperCase(), 34).join("\\N"), y: 1060, style: "Url" },
+        { text: wrap(KIT_SUB.toUpperCase(), 34).join("\\N"), y: 1060, style: "Url" },
         { text: "OFERTAS VERIFICADAS TODO DIA", y: 1210, style: "Url" },
       ],
       music,
@@ -1207,22 +1079,10 @@ async function main() {
       <p style="margin:0;font-size:12px"><a href="${it.pageUrl}" style="color:#059669">${it.pageUrl}</a></p>
     </div>`;
 
-  const semana = [1, 2, 3, 4, 5, 6, 0]
-    .map((d) => {
-      const t = themeOf(new Date(Date.now() - ((new Date().getDay() - d + 7) % 7) * 86400000));
-      return `${t.dia}: ${t.nome}`;
-    })
-    .join(" &nbsp;·&nbsp; ");
-
   const html = `
     <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#18181b">
-      <h1 style="color:#059669;margin-bottom:4px">${themeUsed.dia} — ${themeUsed.nome}</h1>
-      <p style="color:#71717a;font-size:13px;margin-top:0">${themeUsed.sub}. Siga a ordem abaixo — imagens/vídeo anexos.</p>
-      ${themeNote ? `<p style="color:#b45309;font-size:12px;background:#fffbeb;border-radius:8px;padding:8px 10px">${themeNote}</p>` : ""}
-
-      <div style="background:#f4f4f5;border-radius:10px;padding:10px 14px;margin:12px 0;font-size:12px;color:#52525b;line-height:1.7">
-        <b>Cronograma da semana:</b> ${semana}
-      </div>
+      <h1 style="color:#059669;margin-bottom:4px">${KIT_NOME}</h1>
+      <p style="color:#71717a;font-size:13px;margin-top:0">${KIT_SUB}. Siga a ordem abaixo — imagens/vídeo anexos.</p>
 
       <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:14px;margin:16px 0;font-size:13px;line-height:1.6">
         <b>12h</b> — posta o <b>reel-*.mp4</b> nos Reels (legenda = item 1 abaixo)<br>
@@ -1259,7 +1119,7 @@ async function main() {
     body: JSON.stringify({
       from: process.env.RESEND_FROM ?? "Ofertaço Radar <onboarding@resend.dev>",
       to: to.split(",").map((e) => e.trim()).filter(Boolean),
-      subject: `${themeUsed.dia} — ${themeUsed.nome} · ${kit.items.length} ofertas`,
+      subject: `Ofertaço Radar — ${kit.items.length} ofertas do dia`,
       html,
       attachments,
     }),

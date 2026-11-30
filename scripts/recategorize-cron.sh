@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Cron semanal (domingo 6h): recategoriza produtos, retencao de
-# dados e dedup cross-source. Migrado do GitHub Actions
-# (recategorize.yml) — la rodava no Supabase legado; aqui usa o
-# pg-site local. flock evita execucoes sobrepostas.
+# dados e dedup cross-source, direto no pg-site local.
+# flock evita execucoes sobrepostas.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 

@@ -43,7 +43,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Sem duplicatas, nunca** — `upsertByExternalId` bloqueia criar produto
   com título idêntico (case-insensitive) já ativo de OUTRA fonte
   (camp- isento: cupons de lojas diferentes não são o mesmo produto);
-  `npm run dedup` (semanal no recategorize.yml) consolida duplicatas
+  `npm run dedup` (semanal no `recategorize-cron.sh`) consolida duplicatas
   cross-source por título normalizado + cluster de preço ±20%,
   mantendo a fonte com comissão própria (ml:/amz: > aw:/camp- > prod-).
 - `Product.discountPct` — % de desconto calculado no sync (alimenta ordenação "Maior desconto" e relacionadas). Manter atualizado em `scripts/sync.ts` e `src/lib/syncer.ts`.
