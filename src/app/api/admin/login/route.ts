@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit, clientIp } from "@/lib/ratelimit";
 import {
   ADMIN_COOKIE,
   adminPasswordConfigured,
@@ -17,6 +18,14 @@ const COOKIE_OPTS = {
 
 // POST /api/admin/login { password } — emite cookie de sessao admin.
 export async function POST(request: Request) {
+  // Anti forca-bruta: 10 tentativas por IP a cada 5min. O redirect do
+  // login nunca e afetado — so a emissao do cookie e bloqueada.
+  if (!rateLimit(`login:${clientIp(request)}`, 10, 5 * 60_000)) {
+    return Response.json(
+      { ok: false, error: "muitas tentativas — tente em 5 minutos" },
+      { status: 429 },
+    );
+  }
   if (!adminPasswordConfigured()) {
     return Response.json({ ok: false, error: "auth desabilitada" }, { status: 503 });
   }
@@ -30,7 +39,7 @@ export async function POST(request: Request) {
   const res = Response.json({ ok: true });
   res.headers.append(
     "Set-Cookie",
-    `${ADMIN_COOKIE}=${createSessionToken()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_OPTS.maxAge}`,
+    `${ADMIN_COOKIE}=${createSessionToken()}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=${COOKIE_OPTS.maxAge}`,
   );
   return res;
 }
