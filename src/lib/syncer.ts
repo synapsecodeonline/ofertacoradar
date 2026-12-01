@@ -231,8 +231,26 @@ async function runCycle(apiKey: string, baseUrl: string) {
     return;
   }
 
+  // A API de produtos da Lomadee limita paginacao a offset 10000
+  // (~10,1k itens com limit=100) — catalogo maior nao e alcancavel.
+  // Ao bater o teto, encerra o ciclo SEM reconciliar: itens alem do
+  // offset nao foram vistos, nao estao mortos — reconciliar aqui
+  // apagaria ~12k produtos vivos.
+  let truncated = false;
   while (phase === "products" && timeLeft()) {
-    const { items } = await fetchLomadeeProductsPage(apiKey, baseUrl, page, 100);
+    let items: Awaited<ReturnType<typeof fetchLomadeeProductsPage>>["items"];
+    try {
+      ({ items } = await fetchLomadeeProductsPage(apiKey, baseUrl, page, 100));
+    } catch (e) {
+      if (String(e).includes("max_offset_exceeded")) {
+        truncated = true;
+        console.log(
+          "[syncer] Lomadee products: offset maximo (10000) atingido — ciclo truncado, reconcile pulado",
+        );
+        break;
+      }
+      throw e;
+    }
     for (const p of items) {
       if (
         !p.organizationId ||
@@ -262,6 +280,11 @@ async function runCycle(apiKey: string, baseUrl: string) {
     }
     await save();
     await sleep(300);
+  }
+
+  if (truncated) {
+    phase = "done";
+    page = 1;
   }
 
   if (phase === "done") {
