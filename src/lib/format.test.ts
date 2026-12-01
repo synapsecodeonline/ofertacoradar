@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatPrice, discountPercent, discountPctOf, decodeEntities } from "./format";
+import { formatPrice, discountPercent, discountPctOf, decodeEntities, cleanTitle } from "./format";
 
 describe("formatPrice", () => {
   it("formata BRL sem centavos quando inteiro", () => {
@@ -25,6 +25,22 @@ describe("discountPercent", () => {
   });
   it("discountPctOf delega", () => {
     expect(discountPctOf({ price: 50, oldPrice: 100 })).toBe(50);
+  });
+});
+
+describe("cleanTitle", () => {
+  it("remove pontuacao pendurada no fim", () => {
+    expect(cleanTitle("Paquímetro Digital 150mm/")).toBe("Paquímetro Digital 150mm");
+    expect(cleanTitle("Fone Bluetooth Y.")).toBe("Fone Bluetooth Y");
+    expect(cleanTitle("Smartwatch X!!!")).toBe("Smartwatch X");
+  });
+  it("colapsa espacos e tira espaco antes de pontuacao", () => {
+    expect(cleanTitle("Mouse   sem   fio .")).toBe("Mouse sem fio");
+    expect(cleanTitle("Teclado , mecânico")).toBe("Teclado, mecânico");
+  });
+  it("nao corta pontuacao no meio nem titulo limpo", () => {
+    expect(cleanTitle("Cafeteira 12 Xícaras - Inox")).toBe("Cafeteira 12 Xícaras - Inox");
+    expect(cleanTitle("  Produto  ")).toBe("Produto");
   });
 });
 

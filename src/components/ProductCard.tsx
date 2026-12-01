@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import type { CardProduct } from "@/lib/card-select";
-import { discountPercent, formatPrice, imgSrc } from "@/lib/format";
+import { cleanTitle, discountPercent, formatPrice, imgSrc } from "@/lib/format";
 import { urgencyLabel } from "@/lib/urgency";
 import { merchantLogo } from "@/lib/store-logo";
 import { sourceBadgeOf } from "@/lib/sources";
@@ -31,6 +31,7 @@ export default async function ProductCard({
     product.oldPrice > product.price
       ? product.oldPrice - product.price
       : null;
+  const title = cleanTitle(product.title);
 
   return (
     <Link
@@ -42,7 +43,7 @@ export default async function ProductCard({
         {product.imageUrl ? (
           <Image
             src={imgSrc(product.imageUrl)!}
-            alt={product.title}
+            alt={title}
             fill
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
             className="object-contain p-4 transition-transform duration-500 ease-out group-hover:scale-[1.06]"
@@ -79,7 +80,7 @@ export default async function ProductCard({
       {/* Conteúdo */}
       <div className="flex flex-1 flex-col gap-1.5 p-3.5">
         <h3 className="line-clamp-2 min-h-10 text-sm font-semibold leading-snug text-zinc-900 transition-colors group-hover:text-emerald-700 dark:text-zinc-100 dark:group-hover:text-emerald-400">
-          {product.title}
+          {title}
         </h3>
         {source && (
           <span

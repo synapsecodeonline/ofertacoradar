@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { IconSearch } from "@/components/Icons";
+import { cleanTitle } from "@/lib/format";
 import { scrollToCatalogOnNav } from "@/components/HashLink";
 import AlertSignup from "@/components/AlertSignup";
 import { removeAlert } from "@/lib/alerts-client";
@@ -228,7 +229,7 @@ export default function SearchBar({
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">
-                      {p.title}
+                      {cleanTitle(p.title)}
                     </span>
                     <span className="block truncate text-[11px] text-zinc-500">
                       {p.merchant}

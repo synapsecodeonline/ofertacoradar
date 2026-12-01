@@ -22,6 +22,18 @@ export function imgSrc(u: string | null | undefined): string | undefined {
   return u ? u.trim().replace(/ /g, "%20") : undefined;
 }
 
+// Limpa titulo vindo de feed para exibicao: colapsa espacos, tira
+// espaco antes de pontuacao ("Produto .") e remove pontuacao pendurada
+// no fim ("Produto X/" ou "Y.") — feeds entregam muito titulo sujo e
+// o texto saía feio no reel/card/email.
+export function cleanTitle(t: string): string {
+  return t
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:!?)\]%])/g, "$1")
+    .replace(/[\s\-–—.,;:!?/?"'“”]+$/g, "")
+    .trim();
+}
+
 // Decodifica entidades HTML em títulos/descrições vindas de feeds
 // ("Roup&#xE3;o" -> "Roupão"). Sem isso a palavra nunca casa nos
 // classificadores e o produto cai em "outros" — e o site exibe

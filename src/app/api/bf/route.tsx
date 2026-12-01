@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import { prisma } from "@/lib/db";
-import { formatPrice } from "@/lib/format";
+import { cleanTitle, formatPrice } from "@/lib/format";
 import { siteUrl } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
@@ -164,7 +164,7 @@ export async function GET(req: Request) {
   const discount = product?.discountPct
     ? Math.round(product.discountPct)
     : null;
-  const titleLines = product ? wrapTitle(product.title) : [];
+  const titleLines = product ? wrapTitle(cleanTitle(product.title)) : [];
 
   return new ImageResponse(
     (

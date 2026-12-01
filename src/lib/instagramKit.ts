@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { siteUrl } from "@/lib/site";
 import { instagramCaption } from "@/lib/instagram";
+import { cleanTitle } from "@/lib/format";
 import type { Prisma } from "@prisma/client";
 
 export type KitItem = {
@@ -66,9 +67,10 @@ function sourceOf(externalId: string): string {
 }
 
 function toKitItem(p: KitProduct, c: number, site: string): KitItem {
+  const title = cleanTitle(p.title);
   return {
     id: p.id,
-    title: p.title,
+    title,
     source: sourceOf(p.externalId ?? ""),
     imageUrl: p.imageUrl,
     merchant: p.merchant,
@@ -83,7 +85,7 @@ function toKitItem(p: KitProduct, c: number, site: string): KitItem {
     cardUrl: `${site}/api/card/${p.id}?size=feed`,
     cardStoryUrl: `${site}/api/card/${p.id}?size=story`,
     caption: instagramCaption({
-      title: p.title,
+      title,
       price: p.price,
       oldPrice: p.oldPrice,
       currency: p.currency,

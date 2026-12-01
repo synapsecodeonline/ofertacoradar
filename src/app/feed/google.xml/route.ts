@@ -84,7 +84,7 @@ export async function GET() {
       return `    <item>
       <g:id>${p.id}</g:id>
       <title>${esc(cleanTitle(p.title))}</title>
-      <description>${esc((p.description ?? p.title).slice(0, 2500))}</description>
+      <description>${esc(cleanTitle(p.description ?? p.title).slice(0, 2500))}</description>
       <link>${esc(link)}</link>
       <g:image_link>${esc(imgProxy)}</g:image_link>
       <g:price>${esc(price)}</g:price>

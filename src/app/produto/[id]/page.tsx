@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { maybeSyncLomadee, maybeSyncML } from "@/lib/syncer";
 import { maybeSyncAmazon } from "@/lib/amazon";
-import { discountPercent, formatPrice, imgSrc } from "@/lib/format";
+import { cleanTitle, discountPercent, formatPrice, imgSrc } from "@/lib/format";
 import { urgencyLabel } from "@/lib/urgency";
 import { categoryLabel, canonicalCategory } from "@/lib/categories";
 import { siteUrl, SITE_NAME } from "@/lib/site";
@@ -36,10 +36,10 @@ export async function generateMetadata({
   const product = await getProduct(Number(id)).catch(() => null);
   if (!product || !product.active) return {};
 
-  const title = product.title;
+  const title = cleanTitle(product.title);
   const description =
     product.description?.slice(0, 160) ??
-    `Oferta de ${product.title}${product.merchant ? ` na ${product.merchant}` : ""} com desconto. Aproveite antes que acabe.`;
+    `Oferta de ${title}${product.merchant ? ` na ${product.merchant}` : ""} com desconto. Aproveite antes que acabe.`;
 
   return {
     title,
@@ -76,6 +76,7 @@ export default async function ProductPage({
   );
 
   const discount = discountPercent(product.price, product.oldPrice);
+  const displayTitle = cleanTitle(product.title);
   const saving =
     product.price != null &&
     product.oldPrice != null &&
@@ -174,7 +175,7 @@ export default async function ProductPage({
     "@graph": [
       {
         "@type": "Product",
-        name: product.title,
+        name: displayTitle,
         description: product.description ?? undefined,
         image: product.imageUrl ?? undefined,
         brand: product.merchant
@@ -214,7 +215,7 @@ export default async function ProductPage({
           {
             "@type": "ListItem",
             position: product.category ? 3 : 2,
-            name: product.title,
+            name: displayTitle,
             item: productUrl,
           },
         ],
@@ -246,7 +247,7 @@ export default async function ProductPage({
             <span>/</span>
           </>
         ) : null}
-        <span className="max-w-56 truncate text-zinc-500">{product.title}</span>
+        <span className="max-w-56 truncate text-zinc-500">{displayTitle}</span>
       </nav>
       <div className="-mt-3">
         <BackButton />
@@ -258,7 +259,7 @@ export default async function ProductPage({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={imgSrc(product.imageUrl)}
-              alt={product.title}
+              alt={displayTitle}
               className="h-full w-full object-contain p-10"
               decoding="async"
               fetchPriority="high"
@@ -291,7 +292,7 @@ export default async function ProductPage({
             </Link>
           )}
           <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">
-            {product.title}
+            {displayTitle}
           </h1>
           {product.merchant && (
             <span className="inline-flex w-fit items-center rounded-full bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
@@ -436,7 +437,7 @@ export default async function ProductPage({
             </div>
             <ShareButtons
               url={`${siteUrl()}/produto/${product.id}`}
-              title={product.title}
+              title={displayTitle}
             />
             {isLoggedIn && (
               <>
@@ -468,7 +469,7 @@ export default async function ProductPage({
             <InstagramCaption
               caption={instagramCaption(
                 {
-                  title: product.title,
+                  title: displayTitle,
                   price: product.price,
                   oldPrice: product.oldPrice,
                   currency: product.currency,
@@ -548,7 +549,7 @@ export default async function ProductPage({
               </span>
             )}
             <span className="truncate text-xs text-zinc-500">
-              {product.merchant ?? product.title}
+              {product.merchant ?? displayTitle}
             </span>
           </div>
           <a

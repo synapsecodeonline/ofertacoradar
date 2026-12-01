@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/admin";
-import { discountPercent, formatPrice } from "@/lib/format";
+import { cleanTitle, discountPercent, formatPrice } from "@/lib/format";
 import { siteUrl, SITE_NAME } from "@/lib/site";
 import { featuredStoreFor } from "@/lib/store-logo";
 import { storeLogo } from "@/lib/featured-stores";
@@ -155,6 +155,7 @@ export async function GET(
     },
   });
   if (!product) return new Response("Produto nao encontrado", { status: 404 });
+  const displayTitle = cleanTitle(product.title);
 
   const cacheKey = `${product.id}:${size}:${product.updatedAt.getTime()}`;
   // requireImage=1 nunca serve cache — o kit usa isso p/ validar
@@ -382,7 +383,7 @@ export async function GET(
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={imageSrc}
-              alt={product.title}
+              alt={displayTitle}
               style={{
                 maxWidth: "100%",
                 maxHeight: size === "story" ? 900 : 560,
@@ -390,7 +391,7 @@ export async function GET(
               }}
             />
           ) : (
-            <div style={{ fontSize: 40, color: "#a1a1aa" }}>{product.title}</div>
+            <div style={{ fontSize: 40, color: "#a1a1aa" }}>{displayTitle}</div>
           )}
         </div>
 
@@ -412,7 +413,7 @@ export async function GET(
               overflow: "hidden",
             }}
           >
-            {product.title}
+            {displayTitle}
           </div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 24 }}>
             {product.price != null && (
