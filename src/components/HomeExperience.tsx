@@ -18,7 +18,7 @@ import CategoryNav from "@/components/CategoryNav";
 import HashLink from "@/components/HashLink";
 import CatalogScrollOnNav from "@/components/CatalogScrollOnNav";
 import AlertSignup from "@/components/AlertSignup";
-import BlackFridayBanner from "@/components/BlackFridayBanner";
+import SaleBanner from "@/components/SaleBanner";
 import { Suspense } from "react";
 import { memoTtl } from "@/lib/memo";
 import { searchTerms, foldTerm } from "@/lib/search-terms";
@@ -93,8 +93,8 @@ export async function HomeExperience({
   const merchant = typeof loja === "string" ? loja : "";
   const ordemRaw = typeof ordemParam === "string" ? ordemParam : "";
   const ordem: Ordem | "" = ordemRaw in ORDENS ? (ordemRaw as Ordem) : "";
-  // ?bf=1 — visao Black Friday: so produtos com desconto real (>=10%),
-  // ordenados pelo score de atratividade. Destino do banner BF.
+  // ?bf=1 — visao de ofertas: so produtos com desconto real (>=10%),
+  // ordenados pelo score de atratividade. Destino do banner sazonal.
   const bf = bfParam === "1" || bfParam === "true";
   const BF_MIN_DISCOUNT = 10;
   const cfg = TABS[tab];
@@ -117,12 +117,12 @@ export async function HomeExperience({
     tab === "produtos"
       ? `Mercado Livre · Amazon + ${storeCount.toLocaleString("pt-BR")} lojas`
       : cfg.eyebrow;
-  // Visao BF tem titulo/eyebrow proprios — feedback claro de que o
-  // botao do banner realmente mudou a lista (so descontos >= 10%).
+  // Visao de ofertas tem titulo/eyebrow proprios — feedback claro de
+  // que o botao do banner realmente mudou a lista (so descontos >= 10%).
   const bfView = bf && !isCouponTab;
-  const viewEyebrow = bfView ? "⚡ Black Friday 2026" : eyebrow;
+  const viewEyebrow = bfView ? "🔥 Pós-Black Friday" : eyebrow;
   const viewTitle = bfView
-    ? "Black Friday — as maiores ofertas do ano"
+    ? "O salseiro continua — maiores descontos"
     : cfg.title;
 
   // Produtos: tudo que e item de afiliado vendavel, de todas as fontes,
@@ -524,8 +524,8 @@ export async function HomeExperience({
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4">
-      {/* Banner Black Friday — some fora da janela do evento */}
-      {!dayOnly && <BlackFridayBanner />}
+      {/* Banner pos-Black Friday — some fora da janela do evento */}
+      {!dayOnly && <SaleBanner />}
 
       {/* Cabecalho da visao de catalogo: titulo da fonte + busca */}
       {!dayOnly && (

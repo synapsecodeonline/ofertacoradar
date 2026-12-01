@@ -6,7 +6,7 @@ import { siteUrl } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-// Imagem de feed Black Friday (1080x1350, 4:5) — peca de marketing/
+// Imagem de feed sazonal (1080x1350, 4:5) — peca de marketing/
 // patrocinio. Puxa o produto com MAIOR desconto real do banco na
 // hora do request: a peca nunca sai defasada e cada regeneracao
 // mostra uma oferta diferente. Uso: ofertacoradar.com.br/api/bf
@@ -194,7 +194,7 @@ export async function GET(req: Request) {
           }}
         />
 
-        {/* selo BLACK FRIDAY */}
+        {/* selo OFERTAS DE NATAL */}
         <div
           style={{
             display: "flex",
@@ -215,7 +215,7 @@ export async function GET(req: Request) {
             boxShadow: "0 12px 40px rgba(255,214,10,0.35)",
           }}
         >
-          BLACK FRIDAY
+          OFERTAS DE NATAL
         </div>
 
         {/* headline */}

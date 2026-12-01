@@ -46,6 +46,8 @@ export const metadata: Metadata = {
     "promocao",
     "desconto",
     "black friday",
+    "pos black friday",
+    "ofertas de natal",
     "ofertas mercadolivre",
     "ofertas online",
     "comprar com desconto",
