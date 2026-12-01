@@ -33,6 +33,15 @@ describe("isBot", () => {
     expect(isBot(telegramWebView)).toBe(false);
   });
 
+  it("filtra UA sintetico de scraper (Android 10; K)", () => {
+    expect(
+      isBot(
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 " +
+          "(KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toBe(true);
+  });
+
   it("nao filtra browsers normais", () => {
     expect(
       isBot(

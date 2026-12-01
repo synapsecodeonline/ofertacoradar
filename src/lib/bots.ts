@@ -12,9 +12,17 @@ const BOT_UA =
 const MESSAGING_APP = /whatsapp|telegrambot/i;
 const BROWSER_ENGINE = /mozilla|applewebkit|chrome|safari|gecko|edg|opr\//i;
 
+// UA sintetico de scraper observado em producao (dez/2026):
+// "Linux; Android 10; K) AppleWebKit... Chrome/158 Mobile" — "K" nao
+// e um device Android real; bots de scraping giram UAs genericos de
+// browser que passam pelo BOT_UA. Cliques dele vinham em rajadas de
+// dezenas de produtos na mesma sessao.
+const FAKE_ANDROID_UA = /android 10; k\)/i;
+
 export function isBot(userAgent: string | null | undefined): boolean {
   if (!userAgent) return false;
   if (BOT_UA.test(userAgent)) return true;
+  if (FAKE_ANDROID_UA.test(userAgent)) return true;
   if (MESSAGING_APP.test(userAgent) && !BROWSER_ENGINE.test(userAgent))
     return true;
   return false;

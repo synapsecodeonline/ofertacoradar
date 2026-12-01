@@ -6,6 +6,7 @@ import { siteUrl } from "@/lib/site";
 import { hasAdminSession } from "@/lib/adminSession";
 import { isExcludedIp } from "@/lib/excludedIps";
 import { isExcludedUa } from "@/lib/excludedUa";
+import { rateLimit, clientIp } from "@/lib/ratelimit";
 
 // Slug bonito p/ URL de produto ML (/{slug}/p/MLB{id}) — o ML
 // resolve pelo /p/ID, o slug e cosmetico. Minusculo, sem acento,
@@ -40,10 +41,11 @@ export async function GET(
 
   // registra o clique em background, pulando admin logado e bots.
   // Nao atrasa o redirect.
-  // Hits filtrados (bot/IP excluido/UA excluido/opt-out/admin) NAO viram
-  // Click/Event normal — mas gravam Event "click_filtered:{motivo}" para
-  // forense: uma compra de afiliado sem clique visivel pode ser explicada
-  // (ex.: navegador interno do WhatsApp antes do fix do bots.ts).
+  // Hits filtrados (bot/IP excluido/UA excluido/opt-out/admin/flood) NAO
+  // viram Click/Event normal — mas gravam Event "click_filtered:{motivo}"
+  // para forense: uma compra de afiliado sem clique visivel pode ser
+  // explicada (ex.: navegador interno do WhatsApp antes do fix do
+  // bots.ts, ou scraper em rajada).
   after(async () => {
     const userAgent = request.headers.get("user-agent");
     const httpRef = request.headers.get("referer");
@@ -87,6 +89,25 @@ export async function GET(
     // admin logado (cookie admin_session) — nao conta proprio clique
     else if (hasAdminSession(request.headers.get("cookie")))
       filterReason = "admin";
+    // flood: rajada de cliques — UA generico de scraper passa pelo
+    // isBot, o volume denuncia. Dois tetos: 60 cliques/min por IP
+    // (in-memory) e 20 cliques/hora por sessao (banco). Generoso pra
+    // humano, corta bot que clica dezenas de cards por minuto.
+    if (!filterReason) {
+      if (!rateLimit(`ir:${clientIp(request)}`, 60)) {
+        filterReason = "flood";
+      } else if (sid) {
+        const recentClicks = await prisma.click
+          .count({
+            where: {
+              createdAt: { gte: new Date(Date.now() - 3_600_000) },
+              referer: { contains: `sid=${sid}` },
+            },
+          })
+          .catch(() => 0);
+        if (recentClicks >= 20) filterReason = "flood";
+      }
+    }
     if (filterReason) {
       await prisma.event
         .create({
