@@ -35,7 +35,7 @@ export default async function ProductCard({
 
   return (
     <Link
-      href={`/produto/${product.id}`}
+      href={`/ir/${product.id}?src=card`}
       className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-xl hover:shadow-emerald-600/10 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-emerald-800"
     >
       {/* Imagem */}
