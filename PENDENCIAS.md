@@ -1,6 +1,6 @@
 # Pendências — Ofertaço Radar
 
-> Atualizado em 25/11/2026 (véspera do lançamento). Itens agrupados por o que
+> Atualizado em 01/12/2026. Itens agrupados por o que
 > depende de você, de terceiros, ou de código.
 
 ## ⏳ Dependem de ação sua / terceiros
@@ -75,14 +75,33 @@
       categorias têm volume para páginas de apoio.
 - [ ] **`/api/card/[id]` como og:image por produto** — cards bonitos já são
       gerados; usar como imagem de prévia nos compartilhamentos.
-- [ ] **Reconciliar conversões** — cliques no banco; receita real vem das
-      APIs das redes (`src/lib/reports.ts`). Cruzar clique → venda exigiria
-      relatórios das plataformas.
+- [~] **Reconciliar conversões** — Lomadee automatizado:
+      `scripts/lomadee-orders.ts` (cron 12h30) cruza pedidos da API com
+      cliques das 72h anteriores (`logs/orders.log`). ML/Amazon não têm API
+      de conversões — confirmar vendas nos painéis de afiliados de cada um.
 - [x] **Google Shopping feed** — `/feed/google.xml` no Merchant Center;
       correções de imagem/título aplicadas em 25/11 (ver item acima).
 
 ## ✅ Recentemente concluído (referência)
 
+- **Rastreio de conversões Lomadee** — hits filtrados das estatísticas
+  (`bot`/`ip`/`ua`/`optout`/`admin`) agora gravam `Event`
+  `click_filtered:*`/`pageview_filtered:*` com sessão, referer e UTMs —
+  nada fica invisível. `isBot` parou de descartar o navegador interno do
+  WhatsApp (só o preview de link é bot). Reconciliação diária de pedidos
+  Lomadee × cliques em `scripts/lomadee-orders.ts`.
+- **Títulos limpos em todo lugar** — `cleanTitle()` (`src/lib/format.ts`)
+  remove pontuação pendurada (`/`, `.`, `!`) e espaços duplos; aplicado no
+  reel/cards/email (via `toKitItem`), página do produto, busca, card OG
+  `/api/bf`, cards `/api/card` e feed Google.
+- **Kit sem temas** — o email diário virou misto de ofertas (top do
+  catálogo inteiro), estrutura inalterada; temas semanais removidos.
+- **CNPJ/razão social** — `TIAGO DE SOUZA MARQUES RODRIGUES TECNOLOGIA DA
+  INFORMACAO LTDA` (CNPJ 64.146.787/0001-87) no footer e políticas.
+- **Resiliência** — backup automático do `pg-site` diário 4h15 (dump
+  validado + rotação 14, restore testado), monitor de uptime
+  `site-health.sh` */5min → healthchecks.io, 52 testes vitest (upsert,
+  purge, bots, format, ratelimit, categories).
 - **100% fora do Supabase/Vercel** — Postgres local `pg-site` + auth por senha
   única (`ADMIN_PASSWORD` → cookie HMAC) + site self-hosted em Docker +
   Cloudflare Tunnel. Workflows do GitHub Actions removidos (jobs rodam no cron

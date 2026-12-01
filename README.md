@@ -18,7 +18,7 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 | Auth | Senha única (`ADMIN_PASSWORD` → cookie HMAC) — somente `/admin` e `/api/admin/*` |
 | Deploy | **Docker local** (WSL2) + Cloudflare Tunnel — site + Chatwoot + Postgres + scrapers, tudo no PC |
 | Sync 24/7 | **cron local**: `scrape-dispatch.sh` (1min) + `/api/cron/sync?key=$CRON_SECRET` |
-| Rotinas agendadas | **cron local** (`crontab`): kit diário 8h, recategorização dom 6h, scrapes ML 9h/Amazon 7h, search-alerts 11h — ver `scripts/*-cron.sh` |
+| Rotinas agendadas | **cron local** (`crontab`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17 — ver `scripts/` |
 | Saúde das rotinas | healthchecks.io (`KIT_HEALTHCHECK_URL`) — alerta se o kit não rodar |
 | Parser de feed | `fast-xml-parser` |
 | Vídeo do kit | `ffmpeg-static` (reel 1080×1920 com xfade, Ken Burns, gradiente, legendas ASS) |
@@ -52,7 +52,7 @@ npm run dev          # http://localhost:3000
 | **Docker local** (`deploy/site/`) | Hosting do Next.js (standalone) + `/api/cron/sync` — exposto via Cloudflare Tunnel (`ofertacoradar.com.br` → `site-web:3000`) |
 | **Postgres `pg-site`** (`deploy/pg/docker-compose.yml`) | Banco do catálogo — container `pg-site-postgres`, rede `ofertacorador-db`, volume `pg-site-data`. Substituiu o Supabase (nov/2026) por quota de egress. Dump em `backups/` |
 | **Chatwoot** (`deploy/chatwoot/`) | Atendimento 24/7 self-hosted + bot IA (`deploy/chatwoot/bot/`) — `chat.ofertacoradar.com.br` |
-| **cron local** (`crontab`) | Todos os jobs: sync/scrapes, kit diário 8h, recategorização dom 6h |
+| **cron local** (`crontab`) | Todos os jobs: sync/scrapes, kit diário, reconciliação Lomadee, backup do banco, uptime, recategorização — ver `scripts/` |
 | **Resend** | Email do kit — `kit@ofertacoradar.com.br` (domínio verificado) |
 | **healthchecks.io** | Dead-man's switch do kit (alerta se não pingar) |
 | **Search Console / Merchant Center / GA4** | SEO, Google Shopping feed, analytics |
@@ -218,7 +218,9 @@ npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 ### Estatísticas e privacidade do `/admin`
 
 - `Click` guarda pageviews (sentinela `internal:pageview`) e cliques de afiliado.
-- **Não conta**: admin logado (cookie `admin_session` validado em `/api/pv` e `/ir`), bots/crawlers (`isBot` em `src/lib/bots.ts` — headless, Googlebot, SEO bots, previews de WhatsApp/Telegram etc.).
+- **Não conta**: admin logado (cookie `admin_session` validado em `/api/pv` e `/ir`), bots/crawlers (`isBot` em `src/lib/bots.ts` — headless, Googlebot, SEO bots, previews puros de WhatsApp/Telegram etc.), IPs em `STATS_EXCLUDE_IPS` e cookie `stats_off`.
+- **Nada some**: hits filtrados gravam `Event` tipo `click_filtered:{bot|ip|ua|optout|admin}` / `pageview_filtered:{motivo}` (com produto, sessão, referer e UTMs) — KPIs usam match exato `"click"`/`"pageview"`, mas a forense de "compra sem clique visível" fica possível. O navegador **interno** do WhatsApp conta como visitante real (só o preview de link é filtrado).
+- **Reconciliação Lomadee → cliques**: `scripts/lomadee-orders.ts` (cron 12h30 via `lomadee-orders-cron.sh`) puxa os pedidos da API Lomadee e cruza com os cliques das 72h anteriores — log em `logs/orders.log`, snapshot em `ScriptState` `lomadee-orders`. ML/Amazon não têm API de conversões — esses painéis são manuais.
 - Comissões/receita vêm das **APIs das próprias redes** (`src/lib/reports.ts`) — não são dados locais.
 
 ### Imagens e qualidade do catálogo
@@ -421,11 +423,15 @@ src/
     adminSession.ts              # hasAdminSession() — atalho por cookie
     linkcheck.ts                 # validação link+imagem (prefixos checáveis)
     categories.ts / format.ts / urgency.ts / site.ts / shortener.ts
+                                 # format.ts: formatPrice, cleanTitle (pontuacao
+                                 # pendurada em titulos de feed), decodeEntities
     instagram.ts / instagramKit.ts   # captions + pool do kit diario
     reports.ts                   # receita/comissão estimada via APIs das redes
 scripts/
   sync.ts / checklinks.ts / recheck.ts / recategorize.ts / dedup.ts / ml-auth.ts
   daily-kit.ts                  # kit diario: reel ffmpeg + cards + email Resend
+  lomadee-orders.ts             # reconcilia pedidos Lomadee x cliques do site
+  backup-db.sh / site-health.sh # dump pg-site (cron 4h15) / uptime (cron */5min)
   *-cron.sh                     # wrappers de cron local (todos os jobs agendados)
 music/                          # faixas do reel (rotacao diaria, versionadas)
 assets/logo.jpeg                # marca usada no intro/outro do reel
