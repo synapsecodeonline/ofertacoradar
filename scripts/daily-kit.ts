@@ -294,6 +294,7 @@ Style: Price,Ubuntu Sans,100,&H0034D399,&H000000FF,&H00000000,&H96000000,-1,0,0,
 Style: Badge,Ubuntu Sans,84,&H00FFFFFF,&H000000FF,&H002626DC,&H00000000,-1,0,0,0,100,100,0,0,3,22,0,5,40,40,0,1
 Style: Foot,Ubuntu Sans,42,&H00FFFFFF,&H000000FF,&H00000000,&H99000000,-1,0,0,0,100,100,0,0,3,16,0,5,40,40,0,1
 Style: Big,Ubuntu Sans,110,&H00FFFFFF,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,3,1,5,40,40,0,1
+Style: BigGreen,Ubuntu Sans,110,&H0034D399,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,3,1,5,40,40,0,1
 Style: Sub,Ubuntu Sans,56,&H00E4F699,&H000000FF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,2,1,5,40,40,0,1
 Style: Url,Ubuntu Sans,52,&H00E4F699,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,2,1,5,40,40,0,1
 `;
@@ -469,7 +470,7 @@ function textClip(
   args.push(...audioInput(music, offsetS));
   const grade = `subtitles=${ass},fps=30,${GRADE},fade=t=in:st=0:d=0.4,fade=t=out:st=${CLIP_S - 0.4}:d=0.4,format=yuv420p`;
   const vf = logoPath
-    ? `[1:v]scale=230:-1,format=yuv420p[lg];[0:v][lg]overlay=(W-w)/2:190[base];[base]${grade}[vout]`
+    ? `[1:v]scale=500:-1,format=yuv420p[lg];[0:v][lg]overlay=(W-w)/2:150[base];[base]${grade}[vout]`
     : `[0:v]${grade}[vout]`;
   run([
     ...args,
@@ -901,12 +902,10 @@ async function main() {
       dir,
       "intro",
       [
-        { text: "OFERTAÇO RADAR", y: 800, style: "Big" },
-        { text: wrap(KIT_NOME, 26).join("\\N"), y: 980, style: "Sub" },
-        // sub pode ter 40+ chars — sem wrap estourava a largura do
-        // story e cortava nas bordas. Quebra em ate 2 linhas.
-        { text: wrap(KIT_SUB.toUpperCase(), 34).join("\\N"), y: 1060, style: "Url" },
-        { text: "OFERTAS VERIFICADAS TODO DIA", y: 1210, style: "Url" },
+        { text: "OFERTAS", y: 710, style: "BigGreen" },
+        { text: "IMPERDÍVEIS", y: 825, style: "BigGreen" },
+        { text: "DESCONTOS REAIS • VERIFICADOS TODO DIA", y: 990, style: "Url" },
+        { text: SITE_HOST, y: 1120, style: "Url" },
       ],
       music,
       0,
