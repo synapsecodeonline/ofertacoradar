@@ -90,11 +90,19 @@ export async function GET(
     else if (hasAdminSession(request.headers.get("cookie")))
       filterReason = "admin";
     // flood: rajada de cliques — UA generico de scraper passa pelo
-    // isBot, o volume denuncia. Dois tetos: 60 cliques/min por IP
-    // (in-memory) e 20 cliques/hora por sessao (banco). Generoso pra
-    // humano, corta bot que clica dezenas de cards por minuto.
+    // isBot, o volume denuncia. Tres tetos por IP (in-memory): 20
+    // cliques/min (humano real clica poucos cards por minuto — cada
+    // clique sai do site e volta), 120/hora agregado (pega scraper
+    // que divide cliques entre sessoes sid rotativas — caso real de
+    // 02/12: 40 cliques em 1min com 4 sids) e 20/hora por sessao
+    // (banco). Generoso pra humano, corta bot em rajada. Redirect
+    // nunca e bloqueado — excesso so vira click_filtered:flood.
     if (!filterReason) {
-      if (!rateLimit(`ir:${clientIp(request)}`, 60)) {
+      const ip = clientIp(request);
+      if (
+        !rateLimit(`ir:${ip}`, 20) ||
+        !rateLimit(`irh:${ip}`, 120, 3_600_000)
+      ) {
         filterReason = "flood";
       } else if (sid) {
         const recentClicks = await prisma.click
