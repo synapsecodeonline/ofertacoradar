@@ -60,7 +60,8 @@ npm run dev          # http://localhost:3000
 
 **Tudo roda local** no PC (WSL2 + Docker): site (`site-web`), banco
 (`pg-site`), Chatwoot completo + bot IA, scrapers ML/Amazon via cron e
-dispatcher de scrape. Exposição pública só via Cloudflare Tunnel.
+dispatcher de scrape. Exposição pública via **Cloudflare Tunnel** com
+**proxy ativado + Bot Fight Mode** (bots filtrados na borda, dez/2026).
 **Consequência**: PC desligado/sem internet = site e chat fora do ar.
 Migração para VPS está planejada (arquitetura pronta para replicar).
 
@@ -91,7 +92,7 @@ Migração para VPS está planejada (arquitetura pronta para replicar).
 | `/api/health` | route handler | Health check `{ok:true}`. |
 | `/api/instagram/kit` | route handler | Kit de conteúdo Instagram (login): top produtos + `cardUrl` + caption. |
 | `/ofertas` | página | **Link-in-bio** estilo Linktree: perfil, provas sociais ao vivo (ofertas ativas + última sync), links rápidos, "terminando em 24h", categorias e destaques. |
-| `/feed/google.xml` | route handler | Feed **Google Shopping** (RSS 2.0 + namespace `g:`): ~16,5k produtos. `image_link` via proxy `/api/img`, títulos limpos de texto promocional (`cleanTitle`), `identifier_exists=false`, descrição ≤2500 chars. Cache 1h em memória. |
+| `/feed/google.xml` | route handler | Feed **Google Shopping** (RSS 2.0 + namespace `g:`): ~16,5k produtos. `image_link` via proxy `/api/img`, títulos limpos de texto promocional (`cleanTitle`), `identifier_exists=false`, descrição ≤2500 chars. Cache 1h em memória. **`?limit=N`** gera amostra pequena (ex.: `?limit=10`) pra diagnóstico no Merchant Center. |
 | `/sitemap.xml` | metadata route | **Índice** de sitemaps: `/sitemaps/pages` (rotas estáticas + categorias) + `/sitemaps/produtos/[page]` (1.000 URLs/produto cada). |
 | `/robots.txt` | metadata route | Libera tudo exceto `/ir/`; aponta para o sitemap. |
 
@@ -219,7 +220,8 @@ npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 
 - `Click` guarda pageviews (sentinela `internal:pageview`) e cliques de afiliado.
 - **Não conta**: admin logado (cookie `admin_session` validado em `/api/pv` e `/ir`), bots/crawlers (`isBot` em `src/lib/bots.ts` — headless, Googlebot, SEO bots, previews puros de WhatsApp/Telegram etc.), IPs em `STATS_EXCLUDE_IPS` e cookie `stats_off`.
-- **Nada some**: hits filtrados gravam `Event` tipo `click_filtered:{bot|ip|ua|optout|admin}` / `pageview_filtered:{motivo}` (com produto, sessão, referer e UTMs) — KPIs usam match exato `"click"`/`"pageview"`, mas a forense de "compra sem clique visível" fica possível. O navegador **interno** do WhatsApp conta como visitante real (só o preview de link é filtrado).
+- **Nada some**: hits filtrados gravam `Event` tipo `click_filtered:{bot|ip|ua|optout|admin|flood}` / `pageview_filtered:{motivo}` (com produto, sessão, referer e UTMs) — KPIs usam match exato `"click"`/`"pageview"`, mas a forense de "compra sem clique visível" fica possível. O navegador **interno** do WhatsApp conta como visitante real (só o preview de link é filtrado). O card **"Robôs / filtrados"** do `/admin` mostra o breakdown por motivo (24h/7d).
+- **Anti-flood no `/ir/`**: 20 cliques/min e 120/hora por IP (agregado — pega `sid` rotativo) + 20/hora por sessão → `click_filtered:flood`. Redirect nunca é bloqueado; excesso só sai das estatísticas.
 - **Reconciliação Lomadee → cliques**: `scripts/lomadee-orders.ts` (cron 12h30 via `lomadee-orders-cron.sh`) puxa os pedidos da API Lomadee e cruza com os cliques das 72h anteriores — log em `logs/orders.log`, snapshot em `ScriptState` `lomadee-orders`. ML/Amazon não têm API de conversões — esses painéis são manuais.
 - Comissões/receita vêm das **APIs das próprias redes** (`src/lib/reports.ts`) — não são dados locais.
 

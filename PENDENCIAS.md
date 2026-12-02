@@ -1,6 +1,6 @@
 # Pendências — Ofertaço Radar
 
-> Atualizado em 01/12/2026. Itens agrupados por o que
+> Atualizado em 02/12/2026. Itens agrupados por o que
 > depende de você, de terceiros, ou de código.
 
 ## ⏳ Dependem de ação sua / terceiros
@@ -34,8 +34,10 @@
       refresh manual); filtro de email pra ignorar conversas de remetentes
       `@google.com`/`@cloudflare.net`/`chatwoot@`.
 - [ ] **Merchant Center** — feed corrigido em 25/11 (proxy `/api/img` p/
-      `image_link`, títulos sem texto promocional, descrição ≤2500). Aguardar
-      reprocessamento do Google (dias). Se persistir reprovação por
+      `image_link`, títulos sem texto promocional, descrição ≤2500).
+      Amostra de diagnóstico criada em 02/12: `/feed/google.xml?limit=10`
+      (10 produtos) pra isolar erros de aprovação em pequena escala.
+      Aguardar reprocessamento do Google (dias). Se persistir reprovação por
       "site de afiliados", é limitação do modelo — não corrigível por feed.
 - [x] ~~**Dados legais — razão social/CNPJ**~~ — TIAGO DE SOUZA MARQUES
       RODRIGUES TECNOLOGIA DA INFORMACAO LTDA, CNPJ 64.146.787/0001-87
@@ -84,6 +86,16 @@
 
 ## ✅ Recentemente concluído (referência)
 
+- **Anti-bot em camadas** — Cloudflare proxy ativado + Bot Fight Mode
+  (02/12), rate limit agregado por IP no `/ir/` (20/min + 120/h somando
+  sessões — pega `sid` rotativo), UA sintético "Android 10; K" no
+  `isBot`, card "Robôs / filtrados" no `/admin` com breakdown 24h/7d.
+  Scrapers de 01–02/12 mapeados e contidos; burst das 7h55 de 02/12
+  removido do banco (40 cliques + 4 pageviews).
+- **Segurança admin** — login com rate limit 10/5min por IP, cookie
+  `Secure`, security headers globais no `next.config.ts`.
+- **Feed GMC `?limit=N`** — amostra pequena (`?limit=10`) pra diagnóstico
+  de aprovação no Merchant Center.
 - **Rastreio de conversões Lomadee** — hits filtrados das estatísticas
   (`bot`/`ip`/`ua`/`optout`/`admin`) agora gravam `Event`
   `click_filtered:*`/`pageview_filtered:*` com sessão, referer e UTMs —
