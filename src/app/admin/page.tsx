@@ -182,6 +182,8 @@ export default async function AdminPage() {
     topMerchants,
     lastUpdate,
     syncStates,
+    filtered24h,
+    filtered7d,
   ] = await Promise.all([
     // series diarias 30d (tabela Click — historico completo)
     prisma.$queryRawUnsafe<{ day: Date; n: bigint }[]>(
@@ -263,6 +265,23 @@ export default async function AdminPage() {
        FROM "ofertacoradar"."Product" GROUP BY 1`,
     ),
     prisma.syncState.findMany(),
+    // eventos filtrados (bots/flood/opt-out/ip/ua/admin) — o que foi
+    // bloqueado das estatisticas, separado por motivo. KPIs usam so
+    // "pageview"/"click" exatos; aqui entra o contrapeso visivel.
+    prisma.event
+      .groupBy({
+        by: ["type"],
+        where: { type: { contains: "_filtered:" }, createdAt: { gte: d1 } },
+        _count: { _all: true },
+      })
+      .catch(() => [] as { type: string; _count: { _all: number } }[]),
+    prisma.event
+      .groupBy({
+        by: ["type"],
+        where: { type: { contains: "_filtered:" }, createdAt: { gte: d7 } },
+        _count: { _all: true },
+      })
+      .catch(() => [] as { type: string; _count: { _all: number } }[]),
   ]);
 
   const revenue = await getRevenueReport(30);
@@ -364,6 +383,27 @@ export default async function AdminPage() {
   ];
 
   const maxMerchant = Math.max(1, ...topMerchants.map((m) => Number(m.n)));
+
+  // ---- eventos filtrados (bots/flood/opt-out) — 24h vs 7d ----
+  const filteredLabel = (t: string) =>
+    t
+      .replace("click_filtered:", "Cliques · ")
+      .replace("pageview_filtered:", "Visitas · ")
+      .replace("bot", "robô")
+      .replace("optout", "opt-out")
+      .replace("flood", "flood")
+      .replace("ip", "IP excluído")
+      .replace("ua", "UA excluído")
+      .replace("admin", "admin");
+  const filteredMap24 = new Map(filtered24h.map((r) => [r.type, r._count._all]));
+  const filteredRows = filtered7d
+    .map((r) => ({
+      type: r.type,
+      n24: filteredMap24.get(r.type) ?? 0,
+      n7: r._count._all,
+    }))
+    .sort((a, b) => b.n7 - a.n7);
+  const filteredTotal24 = filteredRows.reduce((a, r) => a + r.n24, 0);
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
@@ -568,6 +608,32 @@ export default async function AdminPage() {
               ))}
             </ul>
           )}
+        </Card>
+        {/* Robôs e filtrados — o que ficou fora das estatisticas */}
+        <Card title={`Robôs / filtrados — 24h: ${filteredTotal24.toLocaleString("pt-BR")} · 7d`}>
+          {filteredRows.length === 0 ? (
+            <p className="text-sm text-zinc-400">
+              Nada filtrado no período. Bots, flood, opt-out e IPs excluídos aparecem aqui.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {filteredRows.map((r) => (
+                <li key={r.type} className="flex items-center justify-between gap-3">
+                  <span className="truncate text-zinc-600 dark:text-zinc-300">
+                    {filteredLabel(r.type)}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-xs font-bold text-zinc-500">
+                    <b className="text-zinc-800 dark:text-zinc-200">{r.n24}</b>
+                    {" / "}
+                    {r.n7}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-[11px] text-zinc-400">
+            Formato: 24h / 7 dias. Não entram nos KPIs de visitas e cliques.
+          </p>
         </Card>
         {/* Fila "avise-me quando tiver" — o job das 11h raspa esses termos */}
         <Card title={`Fila de busca — avise-me (${searchAlertRows.length})`}>
