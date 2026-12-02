@@ -34,11 +34,21 @@ const cleanTitle = (t: string) => {
   return cleaned || t.slice(0, 150).trim();
 };
 
-export async function GET() {
+export async function GET(request: Request) {
+  // ?limit=N limita o feed — ex.: ?limit=10 gera uma amostra pequena
+  // pra subir no Merchant Center e isolar erros de aprovacao em
+  // poucos itens em vez de depurar ~25k de uma vez.
+  const limitParam = Number(
+    new URL(request.url).searchParams.get("limit") ?? "",
+  );
+  const take =
+    Number.isInteger(limitParam) && limitParam > 0
+      ? Math.min(limitParam, 25000)
+      : 25000;
   // Feed inteiro (~25k produtos com descricao) — caro de gerar e de
   // servir; cache de 1h em memoria evita reconsultar o banco a cada
   // hit de crawler/Merchant Center.
-  const xml = await memoTtl("feed-google", 60 * 60_000, async () => {
+  const xml = await memoTtl(`feed-google:${take}`, 60 * 60_000, async () => {
   const products = await prisma.product.findMany({
     where: {
       active: true,
@@ -61,7 +71,7 @@ export async function GET() {
       updatedAt: true,
     },
     orderBy: { updatedAt: "desc" },
-    take: 25000,
+    take,
   });
 
   const excluded = await gmcExcludedIds();

@@ -41,8 +41,9 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-# standalone traz server.js + node_modules minimo; copia public e .next/static
-COPY --from=build /app/public ./public
+# standalone traz server.js + node_modules minimo; copia .next/static.
+# public/ nao existe mais no repo (assets estaticos foram removidos) —
+# sem essa pasta o COPY falharia, entao a linha foi removida.
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 
