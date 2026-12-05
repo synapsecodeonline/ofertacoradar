@@ -1,6 +1,7 @@
 import { prisma } from "../src/lib/db";
 import { purgeProducts, deadLinkSet } from "../src/lib/product-purge";
-import { decodeEntities, discountPctOf } from "../src/lib/format";
+import { decodeEntities, discountPctOf, saneOldPrice } from "../src/lib/format";
+import { isPrescriptionMed } from "../src/lib/meds";
 import { resolveCategory, resolveSubtype } from "../src/lib/categories";
 import {
   fetchFeed,
@@ -158,13 +159,15 @@ async function main() {
     if (category === "outros" && p.externalId?.startsWith("camp-")) {
       category = "ofertas";
     }
+    const oldPrice = saneOldPrice(p.price, p.oldPrice, title);
     const data = {
       title,
       description,
       imageUrl: p.imageUrl,
       price: p.price,
-      oldPrice: p.oldPrice,
-      discountPct: discountPctOf(p),
+      oldPrice,
+      discountPct: discountPctOf({ price: p.price, oldPrice }),
+      isRx: isPrescriptionMed(title),
       category,
       subtype: resolveSubtype(category, title),
       merchant,

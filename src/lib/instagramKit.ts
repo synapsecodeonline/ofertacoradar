@@ -44,6 +44,7 @@ type KitProduct = Prisma.ProductGetPayload<{ select: typeof KIT_SELECT }>;
 // oferta que morre antes do publico ver).
 const KIT_WHERE: Prisma.ProductWhereInput = {
   active: true,
+  isRx: false,
   imageUrl: { not: null },
   discountPct: { gt: 0 },
   AND: [

@@ -15,6 +15,8 @@ export async function GET() {
     { loc: `${base}/`, changefreq: "hourly", priority: 0.9 },
     { loc: `${base}/?aba=cupons`, changefreq: "hourly", priority: 0.8 },
     { loc: `${base}/ofertas`, changefreq: "hourly", priority: 0.7 },
+    { loc: `${base}/sobre`, changefreq: "yearly", priority: 0.4 },
+    { loc: `${base}/termos`, changefreq: "yearly", priority: 0.3 },
     { loc: `${base}/politica-de-devolucao`, changefreq: "yearly", priority: 0.3 },
     { loc: `${base}/politica-de-privacidade`, changefreq: "yearly", priority: 0.3 },
     ...CATEGORY_ORDER.map((c) => ({

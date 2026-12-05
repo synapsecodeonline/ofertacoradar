@@ -35,6 +35,10 @@ model Product {
   couponCode   String?
   endsAt       DateTime?
   active       Boolean  @default(true)
+  // Fármaco de prescrição (src/lib/meds.ts) — fora de toda listagem
+  // pública (home, busca, categoria, feed GMC, kit). Preenchido no
+  // upsert e re-conferido no recategorize semanal.
+  isRx         Boolean  @default(false)
   updatedAt    DateTime @updatedAt
   createdAt    DateTime @default(now())
 

@@ -86,6 +86,16 @@
 
 ## ✅ Recentemente concluído (referência)
 
+- **Confiabilidade comercial (análise 05/12)** — `saneOldPrice()` no ingest
+  descarta âncora >4× ou item usado/seminovo (backfill zerou 7k âncoras
+  inválidas; desconto ≥80% passou a zero — era tudo fake); `Product.isRx`
+  + `src/lib/meds.ts` tiram fármacos de prescrição de toda listagem
+  pública (home, busca, categoria, feed GMC, sitemap, kit — 114
+  produtos); `cleanCouponTitle()` limpa títulos de cupom; seletor
+  "Ordenar" visível na home; páginas `/sobre` + `/termos` + e-mail
+  kit@ no footer; **newsletter**: `NewsletterForm` no footer →
+  `Subscriber`, digest semanal (`digest-cron.sh` dom 19h,
+  `scripts/weekly-digest.ts`) + `/api/unsubscribe`.
 - **Anti-bot em camadas** — Cloudflare proxy ativado + Bot Fight Mode
   (02/12), rate limit agregado por IP no `/ir/` (20/min + 120/h somando
   sessões — pega `sid` rotativo), UA sintético "Android 10; K" no

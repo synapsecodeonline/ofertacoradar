@@ -1,6 +1,7 @@
 import { syncPrisma as prisma } from "./db";
 import { deadLinkSet } from "./product-purge";
-import { decodeEntities, discountPctOf } from "./format";
+import { decodeEntities, discountPctOf, saneOldPrice } from "./format";
+import { isPrescriptionMed } from "./meds";
 import { resolveCategory, resolveSubtype } from "./categories";
 import type { NormalizedProduct } from "./feed";
 
@@ -68,6 +69,9 @@ export async function upsertByExternalId(
   if (category === "outros" && p.externalId?.startsWith("camp-")) {
     category = "ofertas";
   }
+  // Âncora implausível (ver saneOldPrice) não entra — senão discountPct
+  // e o "de/por" exibido mostram desconto fake.
+  const oldPrice = saneOldPrice(p.price, p.oldPrice, title);
   const data = {
     title,
     description,
@@ -75,8 +79,9 @@ export async function upsertByExternalId(
     // ausente = Prisma nao toca no campo (preserva a imagem atual).
     ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}),
     price: p.price,
-    oldPrice: p.oldPrice,
-    discountPct: discountPctOf(p),
+    oldPrice,
+    discountPct: discountPctOf({ price: p.price, oldPrice }),
+    isRx: isPrescriptionMed(title),
     category,
     subtype: resolveSubtype(category, title),
     merchant,

@@ -31,6 +31,7 @@ export async function GET(request: Request) {
     prisma.product.findMany({
       where: {
         active: true,
+        isRx: false,
         imageUrl: { not: null },
         AND: qTerms.map((t) => ({
           searchText: { contains: t, mode: "insensitive" as const },

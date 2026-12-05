@@ -52,6 +52,7 @@ export async function GET(request: Request) {
   const products = await prisma.product.findMany({
     where: {
       active: true,
+      isRx: false,
       imageUrl: { not: null },
       price: { gt: 0 },
       OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }],

@@ -20,7 +20,7 @@ export async function GET(
   const xml = await memoTtl(`sitemap-prod:${n}`, 30 * 60_000, async () => {
   const base = siteUrl();
   const products = await prisma.product.findMany({
-    where: { active: true },
+    where: { active: true, isRx: false },
     select: { id: true, updatedAt: true },
     orderBy: { updatedAt: "desc" },
     skip: n * SITEMAP_PAGE_SIZE,

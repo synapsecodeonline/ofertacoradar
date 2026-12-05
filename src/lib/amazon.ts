@@ -1,7 +1,8 @@
 import { createHash, createHmac } from "node:crypto";
 import { syncPrisma as prisma } from "./db";
 import { purgeProducts } from "./product-purge";
-import { discountPctOf } from "./format";
+import { discountPctOf, saneOldPrice } from "./format";
+import { isPrescriptionMed } from "./meds";
 import { resolveCategory, resolveSubtype } from "./categories";
 import {
   LOCK_STALE_MS,
@@ -251,6 +252,13 @@ async function upsertAmz(p: AmzItem) {
   const url = amzUrl(p.asin);
   const affiliateUrl = amzAffiliateUrl(url);
   const category = resolveCategory(undefined, p.title, p.merchant ?? "Amazon");
+  const oldPrice = saneOldPrice(p.price, p.oldPrice, p.title);
+  const priceFields = {
+    price: p.price ?? null,
+    oldPrice,
+    discountPct: discountPctOf({ price: p.price, oldPrice }),
+    isRx: isPrescriptionMed(p.title),
+  };
   await prisma.product.upsert({
     where: { externalId },
     create: {
@@ -258,9 +266,7 @@ async function upsertAmz(p: AmzItem) {
       title: p.title,
       description: p.description ?? null,
       imageUrl: p.imageUrl,
-      price: p.price ?? null,
-      oldPrice: p.oldPrice ?? null,
-      discountPct: discountPctOf({ price: p.price, oldPrice: p.oldPrice }),
+      ...priceFields,
       category,
       subtype: resolveSubtype(category, p.title),
       merchant: "Amazon",
@@ -272,9 +278,7 @@ async function upsertAmz(p: AmzItem) {
       title: p.title,
       description: p.description ?? null,
       imageUrl: p.imageUrl,
-      price: p.price ?? null,
-      oldPrice: p.oldPrice ?? null,
-      discountPct: discountPctOf({ price: p.price, oldPrice: p.oldPrice }),
+      ...priceFields,
       category,
       subtype: resolveSubtype(category, p.title),
       merchant: "Amazon",
@@ -552,12 +556,14 @@ export async function addAmazonProduct(input: {
   const externalId = `amz:${input.asin.toUpperCase()}`;
   const url = amzUrl(input.asin.toUpperCase());
   const affiliateUrl = amzAffiliateUrl(url);
-  const p = {
-    title: input.title,
-    price: input.price ?? undefined,
-    oldPrice: input.oldPrice ?? undefined,
-  };
   const category = resolveCategory(undefined, input.title, "Amazon");
+  const oldPrice = saneOldPrice(input.price, input.oldPrice, input.title);
+  const priceFields = {
+    price: input.price ?? null,
+    oldPrice,
+    discountPct: discountPctOf({ price: input.price, oldPrice }),
+    isRx: isPrescriptionMed(input.title),
+  };
   // Sem imagem nao cadastra — a rota ja valida, mas a funcao tambem
   // garante (regra: produto sem foto nunca entra na base).
   if (!input.imageUrl?.startsWith("http")) {
@@ -570,9 +576,7 @@ export async function addAmazonProduct(input: {
       title: input.title,
       description: input.description ?? null,
       imageUrl: input.imageUrl,
-      price: input.price ?? null,
-      oldPrice: input.oldPrice ?? null,
-      discountPct: discountPctOf(p),
+      ...priceFields,
       category,
       subtype: resolveSubtype(category, input.title),
       merchant: "Amazon",
@@ -584,9 +588,7 @@ export async function addAmazonProduct(input: {
       title: input.title,
       description: input.description ?? null,
       imageUrl: input.imageUrl ?? null,
-      price: input.price ?? null,
-      oldPrice: input.oldPrice ?? null,
-      discountPct: discountPctOf(p),
+      ...priceFields,
       category,
       subtype: resolveSubtype(category, input.title),
       merchant: "Amazon",

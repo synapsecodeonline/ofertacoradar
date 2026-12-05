@@ -9,6 +9,7 @@
 import { prisma } from "../src/lib/db";
 import { resolveCategory, resolveSubtype } from "../src/lib/categories";
 import { decodeEntities } from "../src/lib/format";
+import { isPrescriptionMed } from "../src/lib/meds";
 
 const SKIP = new Set(["outros", "ofertas"]);
 
@@ -110,7 +111,9 @@ async function main() {
           prisma.product.update({
             where: { id: u.id },
             data: {
-              ...(u.title !== undefined ? { title: u.title } : {}),
+              ...(u.title !== undefined
+                ? { title: u.title, isRx: isPrescriptionMed(u.title) }
+                : {}),
               ...(u.cat !== null
                 ? { category: u.cat, subtype: u.sub }
                 : {}),

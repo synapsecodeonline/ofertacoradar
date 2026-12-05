@@ -69,6 +69,7 @@ export default async function CategoryPage({
     category: cat,
     imageUrl: { not: null },
     AND: [
+      { isRx: false },
       { OR: [{ price: null }, { price: { not: 0 } }] },
       { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
     ],

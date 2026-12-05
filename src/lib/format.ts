@@ -16,6 +16,28 @@ export function discountPctOf(p: { price?: number | null; oldPrice?: number | nu
   return discountPercent(p.price, p.oldPrice);
 }
 
+// Âncora de preço só faz sentido quando é crível. Dois casos reais
+// observados no catálogo (análise comercial 05/12):
+//  - oldPrice > 4× price → erro de feed (ex.: kit de almofadas "de
+//    R$5.651" por R$996 — -82% fake que queima a promessa de
+//    "desconto real");
+//  - item usado/seminovo/recondicionado → o "de" é preço de produto
+//    NOVO, comparação enganosa (iPhone seminovo "de R$10.499").
+// Retorna o oldPrice válido ou null — aplicar no INGEST (upsert) para
+// que discountPct, ordenação e feed GMC fiquem consistentes.
+const USED_RE = /\b(seminov[oa]s?|usad[oa]s?|recondicionad[oa]s?)\b/i;
+export function saneOldPrice(
+  price: number | null | undefined,
+  oldPrice: number | null | undefined,
+  title?: string | null,
+): number | null {
+  if (oldPrice == null) return null;
+  if (oldPrice <= (price ?? 0)) return null;
+  if (price != null && oldPrice > price * 4) return null;
+  if (title && USED_RE.test(title)) return null;
+  return oldPrice;
+}
+
 // URLs de imagem de alguns feeds (ex: VTEX/Moto BR) vem com espacos
 // crus no nome do arquivo — o browser nem sempre encoda e a imagem quebra.
 export function imgSrc(u: string | null | undefined): string | undefined {
@@ -32,6 +54,34 @@ export function cleanTitle(t: string): string {
     .replace(/\s+([,.;:!?)\]%])/g, "$1")
     .replace(/[\s\-–—.,;:!?/?"'“”]+$/g, "")
     .trim();
+}
+
+// Titulos de cupom/oferta (camp-) chegam sujos dos feeds Lomadee:
+// prefixo de nome-de-arquivo ("ST_Network_Lomadee - "), "Feed
+// Instagram" colado, instrucoes de uso embutidas ("Use o cupom X
+// para...") e descricao longa de campanha. Limpa para exibicao —
+// casos reais vistos na aba Cupons (analise comercial 05/12).
+export function cleanCouponTitle(t: string): string {
+  let s = cleanTitle(t);
+  s = s
+    // prefixo estilo nome-de-arquivo: "ST_Network_Lomadee - ", "feed_x - "
+    .replace(/^[\w]+(_[\w]+)+\s*[-–—:]\s*/i, "")
+    // rotulo de canal/veiculacao colado no titulo
+    .replace(/\bfeeds?\s+(do|da|de)?\s*(instagram|facebook|tiktok|whatsapp|site|app)\b/gi, "")
+    // rotulo generico de peca criativa no inicio
+    .replace(/^(criativo|campanha|hotsite|landing\s*page|post|banner)\s*[-–—:]?\s*/i, "")
+    // instrucao de resgate embutida no texto (o codigo ja aparece no badge)
+    .replace(/[.\s,;!]*(use|utilize|utilizar|aplique|insira|digite)\s+o\s+cupom\b.*$/i, "")
+    .replace(/[.\s,;!]*cupom\s+[\w-]+\s+(na|no|para|durante)\s+(finaliza|checkout|compra|pagamento)\b.*$/i, "");
+  s = cleanTitle(s);
+  // Descricao de campanha nao e titulo — acima de ~110 chars corta
+  // na ultima palavra inteira (o card ja tem line-clamp, mas o texto
+  // cortado no meio da frase parece bug).
+  if (s.length > 110) {
+    const cut = s.slice(0, 110);
+    s = cut.slice(0, Math.max(cut.lastIndexOf(" "), 60)).trimEnd() + "…";
+  }
+  return s || cleanTitle(t);
 }
 
 // Decodifica entidades HTML em títulos/descrições vindas de feeds

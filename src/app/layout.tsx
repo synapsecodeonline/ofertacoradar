@@ -17,6 +17,7 @@ import PageViewTracker from "@/components/PageViewTracker";
 import ChatwootWidget from "@/components/ChatwootWidget";
 import DbStatusBanner from "@/components/DbStatusBanner";
 import TopProgress from "@/components/TopProgress";
+import NewsletterForm from "@/components/NewsletterForm";
 import SkipLink from "@/components/SkipLink";
 
 const geistSans = Geist({
@@ -228,12 +229,24 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/?aba=cupons" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Cupons
               </Link>
+              <Link href="/sobre" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+                Sobre
+              </Link>
               <Link href="/politica-de-devolucao" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Devolução e troca
               </Link>
               <Link href="/politica-de-privacidade" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Privacidade
               </Link>
+              <Link href="/termos" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+                Termos de uso
+              </Link>
+              <a
+                href="mailto:kit@ofertacoradar.com.br"
+                className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400"
+              >
+                kit@ofertacoradar.com.br
+              </a>
               <a
                 href={
                   process.env.NEXT_PUBLIC_INSTAGRAM_URL ??
@@ -252,6 +265,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 {COMPANY_CNPJ}. Todos os direitos reservados.
               </p>
               <p>{SITE_TAGLINE}.</p>
+              <NewsletterForm />
             </div>
           </div>
         </footer>

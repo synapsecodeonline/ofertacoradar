@@ -171,6 +171,8 @@ export async function HomeExperience({
         ? { merchant: { equals: merchant, mode: "insensitive" as const } }
         : {},
       bf ? { discountPct: { gte: BF_MIN_DISCOUNT } } : {},
+      // Fármaco de prescrição nunca aparece em listagem pública.
+      { isRx: false },
       searchFilter,
     ],
   };
@@ -181,6 +183,7 @@ export async function HomeExperience({
   // Cupons mantem a ordenacao por expiracao via Prisma.
   const interleaveConds: Prisma.Sql[] = [
     Prisma.sql`active = true`,
+    Prisma.sql`"isRx" = false`,
     Prisma.sql`("price" IS NULL OR "price" <> 0)`,
     Prisma.sql`("endsAt" IS NULL OR "endsAt" >= now())`,
     Prisma.sql`"imageUrl" IS NOT NULL`,
@@ -284,6 +287,7 @@ export async function HomeExperience({
             notZeroPrice,
             notExpired,
             { imageUrl: { not: null } },
+            { isRx: false },
           ],
         },
         select: { category: true },
@@ -298,6 +302,7 @@ export async function HomeExperience({
             notZeroPrice,
             notExpired,
             { imageUrl: { not: null } },
+            { isRx: false },
           ],
         },
         select: { merchant: true },
@@ -312,6 +317,7 @@ export async function HomeExperience({
             sourceCond,
             notZeroPrice,
             { imageUrl: { not: null } },
+            { isRx: false },
             category ? { category: { in: rawSlugsFor(category) } } : {},
             merchant
               ? { merchant: { equals: merchant, mode: "insensitive" as const } }
@@ -343,6 +349,7 @@ export async function HomeExperience({
                 notZeroPrice,
                 notExpired,
                 { imageUrl: { not: null } },
+                { isRx: false },
                 { category: { in: rawSlugsFor(category) } },
                 merchant
                   ? { merchant: { equals: merchant, mode: "insensitive" as const } }
@@ -362,7 +369,7 @@ export async function HomeExperience({
             { couponCode: { not: "" } },
             { externalId: { startsWith: "camp-lomadee:" } },
           ],
-          AND: [notExpired],
+          AND: [notExpired, { isRx: false }],
         },
       }),
       // Merchants visiveis por fonte em UMA query (FILTER por prefixo) ->
@@ -379,6 +386,7 @@ export async function HomeExperience({
           COUNT(*) FILTER (WHERE "externalId" LIKE 'amz:%')  AS amz
         FROM "ofertacoradar"."Product"
         WHERE active
+          AND "isRx" = false
           AND "merchant" IS NOT NULL
           AND "imageUrl" IS NOT NULL
           AND ("price" IS NULL OR "price" <> 0)
@@ -626,12 +634,50 @@ export async function HomeExperience({
         </nav>
       )}
 
-      {/* Ordenacao fixa por aba: Produtos ranqueia por desconto,
-          Cupons pelos que terminam antes. */}
+      {/* Aba Cupons: ordem fixa por expiracao (produtos tem seletor
+          de ordenacao logo abaixo). */}
       {isCouponTab && (
         <p className="mb-5 text-center text-xs font-semibold text-zinc-400">
           Ordenados pelos cupons que terminam primeiro
         </p>
+      )}
+
+      {/* Ordenacao visivel: o backend ja aceitava ?ordem= mas nao
+          havia UI — o usuario nao conseguia escolher. So na aba
+          Produtos (cupons tem ordem fixa por expiracao). */}
+      {!isCouponTab && (
+        <nav
+          aria-label="Ordenar ofertas"
+          className="mb-5 flex flex-wrap items-center gap-2"
+        >
+          <span className="text-[11px] font-extrabold uppercase tracking-widest text-zinc-400">
+            Ordenar:
+          </span>
+          {(
+            [
+              ["", "Em destaque"],
+              ["desconto", "Maior desconto"],
+              ["menor-preco", "Menor preço"],
+              ["maior-preco", "Maior preço"],
+              ["recentes", "Mais recentes"],
+            ] as [string, string][]
+          ).map(([key, label]) => {
+            const active = (ordem || "") === key;
+            return (
+              <HashLink
+                key={key || "destaque"}
+                href={qs({ ordem: key })}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-zinc-200 bg-white text-zinc-600 hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-emerald-400"
+                }`}
+              >
+                {label}
+              </HashLink>
+            );
+          })}
+        </nav>
       )}
 
       {items.length === 0 ? (

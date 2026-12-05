@@ -18,6 +18,7 @@
     "amz:login": "tsx scripts/amz-login.ts",
     "amz:verify": "tsx --env-file=.env scripts/amz-verify.ts",
     "kit:daily": "tsx --env-file=.env scripts/daily-kit.ts",
+    "digest:weekly": "tsx --env-file=.env scripts/weekly-digest.ts",
     "alerts:daily": "tsx --env-file=.env scripts/search-alerts.ts",
     "aff:check": "tsx --env-file=.env scripts/check-affiliate.ts",
     "purge:inactive": "tsx --env-file=.env scripts/purge-inactive.ts",

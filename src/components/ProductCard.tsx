@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import type { CardProduct } from "@/lib/card-select";
-import { cleanTitle, discountPercent, formatPrice, imgSrc } from "@/lib/format";
+import { cleanCouponTitle, cleanTitle, discountPercent, formatPrice, imgSrc } from "@/lib/format";
 import { urgencyLabel } from "@/lib/urgency";
 import { merchantLogo } from "@/lib/store-logo";
 import { sourceBadgeOf } from "@/lib/sources";
@@ -31,7 +31,11 @@ export default async function ProductCard({
     product.oldPrice > product.price
       ? product.oldPrice - product.price
       : null;
-  const title = cleanTitle(product.title);
+  const isCoupon =
+    !!product.couponCode || product.externalId?.startsWith("camp-") === true;
+  const title = isCoupon
+    ? cleanCouponTitle(product.title)
+    : cleanTitle(product.title);
 
   return (
     <Link
@@ -117,7 +121,7 @@ export default async function ProductCard({
           </span>
         )}
         <div className="mt-auto flex items-end justify-between gap-2 pt-2">
-          <div className="flex flex-col">
+          <div className="flex min-w-0 flex-col">
             {hasPrice ? (
               <span className="text-lg font-extrabold leading-none text-emerald-600 dark:text-emerald-400">
                 {formatPrice(product.price, product.currency)}
@@ -132,7 +136,7 @@ export default async function ProductCard({
                 </span>
               )}
             {saving !== null && saving >= 10 && (
-              <span className="mt-0.5 text-[11px] font-bold leading-tight text-emerald-600 dark:text-emerald-400">
+              <span className="mt-0.5 break-words text-[11px] font-bold leading-tight text-emerald-600 dark:text-emerald-400">
                 Economize {formatPrice(saving, product.currency)}
               </span>
             )}

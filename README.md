@@ -71,7 +71,7 @@ Migração para VPS está planejada (arquitetura pronta para replicar).
 
 | Rota | Tipo | Descrição |
 |---|---|---|
-| `/` | página | **O catálogo** — duas abas: `Produtos` (padrão, catálogo unificado de produtos e ofertas de **todas** as fontes, intercalado por fonte (cada fonte contribui seus maiores descontos por rodada — Amazon/Awin não afundam no ranking)) e `?aba=cupons` (todo item de cupom/oferta — `couponCode` de qualquer fonte + campanhas `camp-lomadee:`, ordenados por expiração). Busca, categorias, subtipos e grid paginado. URLs antigas `?aba=lomadee\|ml\|awin\|amazon\|produtos\|ofertas\|lojas` e `?fonte=` convergem para a aba Produtos. |
+| `/` | página | **O catálogo** — duas abas: `Produtos` (padrão, catálogo unificado de produtos e ofertas de **todas** as fontes, intercalado por fonte (cada fonte contribui seus maiores descontos por rodada — Amazon/Awin não afundam no ranking)) e `?aba=cupons` (todo item de cupom/oferta — `couponCode` de qualquer fonte + campanhas `camp-lomadee:`, ordenados por expiração). Busca, categorias, subtipos, **seletor de ordenação** (`?ordem=destaque|desconto|menor-preco|maior-preco|recentes`) e grid paginado. URLs antigas `?aba=lomadee\|ml\|awin\|amazon\|produtos\|ofertas\|lojas` e `?fonte=` convergem para a aba Produtos. |
 | `/cupons` | route handler | Redirect 302 → `/?aba=cupons` (a página de cupons virou aba da home; redirect preserva links/SEO antigos). |
 | `/produto/[id]` | página | Detalhe: preço, cupom copiável, countdown, prova social, relacionados, share, JSON-LD `Product`+`BreadcrumbList`. Dispara sync em `after()`. |
 | `/ir/[id]` | route handler | Redirect 302 para a loja **registrando clique** (pulando admin logado e bots). `?src=` → `utm_source`. Por fonte: `ml:` → `matt_tool`/`matt_word`; `amz:` → força `?tag=`; `prod-lomadee:` sem affiliateUrl → shortener `lmdee.link`. |
@@ -92,6 +92,9 @@ Migração para VPS está planejada (arquitetura pronta para replicar).
 | `/api/health` | route handler | Health check `{ok:true}`. |
 | `/api/instagram/kit` | route handler | Kit de conteúdo Instagram (login): top produtos + `cardUrl` + caption. |
 | `/ofertas` | página | **Link-in-bio** estilo Linktree: perfil, provas sociais ao vivo (ofertas ativas + última sync), links rápidos, "terminando em 24h", categorias e destaques. |
+| `/sobre` | página estática | Quem opera, modelo de afiliado, critério de "desconto real" e contato (`kit@ofertacoradar.com.br`). |
+| `/termos` | página estática | Termos de uso: vitrine informativa, compra na loja oficial, links de afiliado, scraping proibido. |
+| `/api/unsubscribe` | route handler | GET `?email=` — descadastro do digest semanal (remove `Subscriber` + `SearchAlert`). Link no rodapé do e-mail. |
 | `/feed/google.xml` | route handler | Feed **Google Shopping** (RSS 2.0 + namespace `g:`): ~16,5k produtos. `image_link` via proxy `/api/img`, títulos limpos de texto promocional (`cleanTitle`), `identifier_exists=false`, descrição ≤2500 chars. Cache 1h em memória. **`?limit=N`** gera amostra pequena (ex.: `?limit=10`) pra diagnóstico no Merchant Center. |
 | `/sitemap.xml` | metadata route | **Índice** de sitemaps: `/sitemaps/pages` (rotas estáticas + categorias) + `/sitemaps/produtos/[page]` (1.000 URLs/produto cada). |
 | `/robots.txt` | metadata route | Libera tudo exceto `/ir/`; aponta para o sitemap. |

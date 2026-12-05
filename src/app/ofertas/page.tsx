@@ -28,6 +28,7 @@ const WHERE: Prisma.ProductWhereInput = {
         { externalId: { startsWith: "amz:" } },
       ],
     },
+    { isRx: false },
     { OR: [{ price: null }, { price: { not: 0 } }] },
     { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
   ],
