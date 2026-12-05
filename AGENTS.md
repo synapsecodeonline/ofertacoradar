@@ -12,6 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - `npm run dev` — dev server
 - `npm run build` / `npm run start` — build e produção
+- `npx tsc --noEmit` — typecheck; se falhar com "Cannot find name 'PageProps'/'RouteContext'/'LayoutProps'", o `.next/types` foi limpo — rode `npx next typegen` antes (ou um build)
 - `npm run sync` — importa ofertas para o Postgres via Prisma
 - `npm run checklinks` — varredura única: remove (deleta) produtos cujo link do parceiro está morto (404/página "não encontrada"); `ml:` não é checado (anti-bot)
 - `npm run db:push` — aplica mudanças do `prisma/schema.prisma`
