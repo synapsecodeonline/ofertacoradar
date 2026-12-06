@@ -18,7 +18,9 @@ services:
     volumes:
       - ../../:/app
       - ${HOME}/.config/ofertacoradar:/root/.config/ofertacoradar
-      - ${HOME}/.cache/ms-playwright:/ms-playwright
+      # ms-playwright NAO montar: a imagem playwright base ja traz os
+      # browsers em /ms-playwright; um dir vazio do host (criado como
+      # root pelo docker) escondia eles e quebrava o scrape (dez/2026).
       - ${HOME}/.local/share/ofertacoradar-chromelibs:/root/.local/share/ofertacoradar-chromelibs
     env_file: ../../.env
     environment:
