@@ -18,7 +18,7 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 | Auth | Senha única (`ADMIN_PASSWORD` → cookie HMAC) — somente `/admin` e `/api/admin/*` |
 | Deploy | **Docker local** (WSL2) + Cloudflare Tunnel — site + Chatwoot + Postgres + scrapers, tudo no PC |
 | Sync 24/7 | **cron local**: `scrape-dispatch.sh` (1min) + `/api/cron/sync?key=$CRON_SECRET` |
-| Rotinas agendadas | **cron local** (`crontab`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17 — ver `scripts/` |
+| Rotinas agendadas | **cron local** (`crontab`): scrapes ML 9h/Amazon 7h/Shopee 10h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17 — ver `scripts/` |
 | Saúde das rotinas | healthchecks.io (`KIT_HEALTHCHECK_URL`) — alerta se o kit não rodar |
 | Parser de feed | `fast-xml-parser` |
 | Vídeo do kit | `ffmpeg-static` (reel 1080×1920 com xfade, Ken Burns, gradiente, legendas ASS) |
@@ -121,6 +121,7 @@ Prefixo em `Product.externalId` define a fonte (`src/lib/sources.ts`):
 | `ml:` | Mercado Livre (catálogo oficial) | `matt_tool`/`matt_word` no redirect |
 | `aw:` | Awin | deep link `awin1.com` do feed ou montado com `AWIN_AFFID` |
 | `amz:` | Amazon Associates | `?tag=$AMZ_TAG` no redirect |
+| `shopee:` | Shopee (scraper local) | link orgânico até API de afiliados aprovar |
 
 - **Lomadee** (`src/lib/syncer.ts` + `src/lib/feed.ts`): campanhas (`status=onTime`) + catálogo de produtos de orgs afiliadas; rate limit 60 req/min; validação contínua de **link + imagem**.
 - **Mercado Livre** (`src/lib/mercadolivre.ts` + `src/lib/syncer.ts`): OAuth2+PKCE com refresh automático; catálogo via `/products/search` + buy-box winner (a busca `/sites/search` foi descontinuada pelo ML).
@@ -357,6 +358,21 @@ npm run amz:verify -- --all   # re-verifica tudo
 - Conjunto já verificado fica em `~/.config/ofertacoradar/amz-verified.json` — reruns só checam novidades. O cron diário roda scrape → verify em sequência.
 - Sessão expira com o tempo: se o verify logar "sessão expirou", rode `npm run amz:login` de novo.
 - Requer Chromium do Playwright + libs locais em `~/.local/share/ofertacoradar-chromelibs` (instaladas sem sudo via `apt-get download` + `dpkg -x`).
+
+### Scraper Shopee local (`scripts/shopee-scrape.ts`, `deploy/shopee/`)
+
+Mesmo esquema do ML/Amazon — **sessão logada + Playwright** rodando no PC (IP residencial; a Shopee é das mais agressivas em anti-bot: busca anônima volta `verify/captcha`):
+
+```bash
+npx tsx scripts/shopee-login.ts   # abre Chromium, você loga na Shopee;
+                                # perfil salvo em ~/.config/ofertacoradar/shopee-profile
+npx tsx scripts/shopee-scrape.ts --queries "airfryer" --dry --pages 1
+```
+
+- **Extração**: DOM da busca `shopee.com.br/search?keyword={q}` (+`&page=N`), cards por anchors `-i.{shopid}.{itemid}` / `/product/{shopid}/{itemid}`; `externalId = shopee:{shopid}_{itemid}`, `merchant = "Shopee"`.
+- **SEM `affiliateUrl`**: a Shopee não gera link comissionado fora da API oficial — até a API de afiliados ser aprovada, `/ir/` cai no `url` orgânico (**zero comissão**). Quando a API liberar, converte em lote via `generate_short_link`.
+- **Agendamento**: `scripts/shopee-cron.sh` (crontab 10h → `--max-new 10`) via Docker `deploy/shopee/` com fallback local; log em `logs/shopee-scrape.log`. Botão "Rodar scrape Shopee" no `/admin/servicos` (dispatcher `scrape-dispatch.sh` cobre `ml|amz|shopee`).
+- Diagnóstico de bloqueio: `scripts/shopee-probe.ts` testa quais URLs abrem sem verify.
 
 ---
 

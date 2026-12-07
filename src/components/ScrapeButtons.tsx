@@ -21,8 +21,16 @@ type LastState = {
   cadastrados?: string[];
 } | null;
 type Status = {
-  requests: { ml: ReqState; amz: ReqState };
-  last: { ml: LastState; amz: LastState };
+  requests: { ml: ReqState; amz: ReqState; shopee: ReqState };
+  last: { ml: LastState; amz: LastState; shopee: LastState };
+};
+
+const SRCS = ["ml", "amz", "shopee"] as const;
+type ScrapeSrcKey = (typeof SRCS)[number];
+const SRC_LABEL: Record<ScrapeSrcKey, string> = {
+  ml: "ML",
+  amz: "Amazon",
+  shopee: "Shopee",
 };
 
 type Phase = "idle" | "queued" | "running" | "done" | "fail" | "cancelled";
@@ -73,7 +81,7 @@ export default function ScrapeButtons() {
       const j = (await r.json()) as Status;
       let needRefresh = false;
 
-      for (const src of ["ml", "amz"] as const) {
+      for (const src of SRCS) {
         const req = j.requests[src];
         const last = j.last[src];
         const cur = phaseRef.current[src] ?? "idle";
@@ -164,7 +172,7 @@ export default function ScrapeButtons() {
     return () => clearInterval(iv);
   }, [poll]);
 
-  const run = async (src: "ml" | "amz") => {
+  const run = async (src: ScrapeSrcKey) => {
     const queries = parseKw();
     const n = Math.floor(Number(maxNew));
     const max = Number.isFinite(n) && n >= 1 && n <= 500 ? n : null;
@@ -212,10 +220,10 @@ export default function ScrapeButtons() {
   // running -> flag scrape-cancel:{src}, dispatcher mata o
   // processo/container em ate ~4s e reporta "cancelado".
   const stopAll = async () => {
-    if (!window.confirm("Cancelar os scrapes do ML e da Amazon (fila e execução em andamento)?"))
+    if (!window.confirm("Cancelar os scrapes do ML, da Amazon e da Shopee (fila e execução em andamento)?"))
       return;
     setStopping(true);
-    for (const src of ["ml", "amz"] as const) {
+    for (const src of SRCS) {
       const cur = phaseRef.current[src];
       if (cur !== "queued" && cur !== "running") continue;
       try {
@@ -236,11 +244,9 @@ export default function ScrapeButtons() {
     router.refresh();
   };
 
-  const canStop =
-    phase.ml === "queued" ||
-    phase.ml === "running" ||
-    phase.amz === "queued" ||
-    phase.amz === "running";
+  const canStop = SRCS.some(
+    (s) => phase[s] === "queued" || phase[s] === "running",
+  );
 
   const btn =
     "rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50";
@@ -272,11 +278,14 @@ export default function ScrapeButtons() {
         <button className={btn} disabled={busy !== null} onClick={() => run("amz")}>
           {busy === "amz" ? "…" : "Rodar scrape Amazon"}
         </button>
+        <button className={btn} disabled={busy !== null} onClick={() => run("shopee")}>
+          {busy === "shopee" ? "…" : "Rodar scrape Shopee"}
+        </button>
         <button
           className={btnStop}
           disabled={!canStop || stopping || busy !== null}
           onClick={stopAll}
-          title="Cancela scrapes na fila e os que estiverem rodando (ML e Amazon)"
+          title="Cancela scrapes na fila e os que estiverem rodando (ML, Amazon e Shopee)"
         >
           {stopping ? "…" : "Parar scrapes"}
         </button>
@@ -298,14 +307,14 @@ export default function ScrapeButtons() {
       </div>
       {Object.entries(msg).map(([k, v]) => (
         <span key={k} className={`text-xs font-semibold ${msgColor(k)}`}>
-          {k === "ml" ? "ML" : "Amazon"}: {v}
+          {SRC_LABEL[k as ScrapeSrcKey] ?? k}: {v}
         </span>
       ))}
       {Object.entries(cadastrados).map(([k, list]) =>
         list.length ? (
           <div key={k} className="rounded-xl border border-zinc-100 p-2.5 text-xs dark:border-zinc-800">
             <p className="mb-1 font-bold text-zinc-500">
-              {k === "ml" ? "ML" : "Amazon"} — {list.length} produto(s)
+              {SRC_LABEL[k as ScrapeSrcKey] ?? k} — {list.length} produto(s)
               cadastrado(s) nesta execução:
             </p>
             <ul className="list-disc space-y-0.5 pl-4 text-zinc-600 dark:text-zinc-300">

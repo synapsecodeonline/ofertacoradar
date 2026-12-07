@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 //   scrape:{src}          -> { at, ok, ...stats } resultado da ultima run
 //   scrape-request:{src}  -> { at, status } pedido do botao no admin
 //     status: "queued" (admin pediu) | "running" (dispatch pegou)
-export type ScrapeSrc = "ml" | "amz";
+export type ScrapeSrc = "ml" | "amz" | "shopee";
 
 export async function reportScrape(
   src: ScrapeSrc,

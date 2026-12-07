@@ -159,7 +159,7 @@ async function run(
 // (engana o admin). Sem docker, usa o output capturado.
 function hostLogTail(src: ScrapeSrc, fallback: string, useDocker: boolean): string {
   if (!useDocker) return fallback.slice(-4000);
-  const file = join(ROOT, "logs", src === "ml" ? "ml-scrape.log" : "amz-scrape.log");
+  const file = join(ROOT, "logs", `${src}-scrape.log`);
   try {
     if (existsSync(file)) {
       const content = readFileSync(file, "utf8");
@@ -231,7 +231,7 @@ async function dispatch(src: ScrapeSrc) {
   const useDocker = await dockerUp();
   const runOpts = {
     onCancel: isCancelled,
-    project: src === "ml" ? "ml" : "amz",
+    project: src,
   };
   let out = "";
   let succeeded = false;
@@ -253,7 +253,7 @@ async function dispatch(src: ScrapeSrc) {
           ...extraArgs, "--max-new", "60",
         ], runOpts);
       }
-    } else {
+    } else if (src === "amz") {
       if (useDocker) {
         out = await run("docker", [
           "compose", "-f", "deploy/amazon/docker-compose.yml",
@@ -268,6 +268,20 @@ async function dispatch(src: ScrapeSrc) {
         if (!(await isCancelled())) {
           out += await run("npx", ["tsx", "--env-file=.env", "scripts/amz-verify.ts"], runOpts);
         }
+      }
+    } else {
+      // shopee
+      if (useDocker) {
+        out = await run("docker", [
+          "compose", "-f", "deploy/shopee/docker-compose.yml",
+          "--profile", "scrape", "run", "--rm", "scrape",
+          "bash", "deploy/shopee/run-scrape.sh", ...extraArgs,
+        ], runOpts);
+      } else {
+        out = await run("npx", [
+          "tsx", "--env-file=.env", "scripts/shopee-scrape.ts",
+          ...extraArgs, "--max-new", "10",
+        ], runOpts);
       }
     }
     succeeded = true;
@@ -303,7 +317,7 @@ async function dispatch(src: ScrapeSrc) {
       // o numero que o scrape reportou pode estar inflado). A margem
       // de 60s cobre diferença de relógio host x banco.
       try {
-        const prefix = src === "ml" ? "ml:" : "amz:";
+        const prefix = `${src}:`;
         const desde = new Date(new Date(runningAt).getTime() - 60_000);
         const [criados, ativos] = await Promise.all([
           prisma.product.findMany({
@@ -339,7 +353,7 @@ async function main() {
   });
   for (const r of rows) {
     const src = r.key.split(":")[1];
-    if (src !== "ml" && src !== "amz") continue;
+    if (src !== "ml" && src !== "amz" && src !== "shopee") continue;
     // um src falhar nao pode impedir o outro de rodar
     await dispatch(src as ScrapeSrc).catch((e) =>
       console.error(`[dispatch:${src}] erro fatal:`, e),

@@ -1,0 +1,40 @@
+# Scrape Shopee — roda sob demanda via `docker compose run`
+# (profile "scrape"), nunca com `up -d`.
+#
+# Reusa a imagem Playwright do deploy/amazon (mesma versao do
+# node_modules local). Monta:
+#   /app               → repo inteiro
+#   ~/.config/ofertacoradar → perfil persistente shopee-profile
+#   chromelibs         → libs extras do WSL (LD_LIBRARY_PATH)
+name: shopee
+services:
+  scrape:
+    build:
+      context: ../amazon
+      dockerfile: Dockerfile
+    image: ofertacoradar-shopee-scrape:latest
+    profiles: ["scrape"]
+    volumes:
+      - ../../:/app
+      - ${HOME}/.config/ofertacoradar:/root/.config/ofertacoradar
+      # ms-playwright NAO montar: a imagem playwright base ja traz os
+      # browsers em /ms-playwright; um dir vazio do host (criado como
+      # root pelo docker) escondia eles e quebrava o scrape (dez/2026).
+      - ${HOME}/.local/share/ofertacoradar-chromelibs:/root/.local/share/ofertacoradar-chromelibs
+    env_file: ../../.env
+    environment:
+      - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+      - HOME=/root
+      # .env aponta 127.0.0.1 (scripts no host); dentro do container o
+      # Postgres local e alcancado pelo alias pg-site na rede dedicada.
+      - DATABASE_URL=postgresql://ofertacorador:Of3rt4Radar!Local@pg-site:5432/ofertacorador
+    networks:
+      - default
+      - db
+    working_dir: /app
+    command: ["bash", "deploy/shopee/run-scrape.sh"]
+
+networks:
+  db:
+    external: true
+    name: ofertacorador-db
