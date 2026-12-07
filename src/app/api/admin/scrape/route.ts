@@ -31,8 +31,8 @@ export async function POST(req: Request) {
   } catch {
     /* body vazio */
   }
-  if (src !== "ml" && src !== "amz" && src !== "shopee") {
-    return Response.json({ error: "src deve ser ml, amz ou shopee" }, { status: 400 });
+  if (src !== "ml" && src !== "amz") {
+    return Response.json({ error: "src deve ser ml ou amz" }, { status: 400 });
   }
 
   // POST {src, action:"cancel"} — botao "Parar" do admin:
@@ -98,25 +98,21 @@ export async function GET() {
     return Response.json({ error: "Login necessário" }, { status: 401 });
   }
 
-  const [reqMl, reqAmz, reqShopee, lastMl, lastAmz, lastShopee] = await Promise.all([
+  const [reqMl, reqAmz, lastMl, lastAmz] = await Promise.all([
     prisma.scriptState.findUnique({ where: { key: "scrape-request:ml" } }),
     prisma.scriptState.findUnique({ where: { key: "scrape-request:amz" } }),
-    prisma.scriptState.findUnique({ where: { key: "scrape-request:shopee" } }),
     prisma.scriptState.findUnique({ where: { key: "scrape:ml" } }),
     prisma.scriptState.findUnique({ where: { key: "scrape:amz" } }),
-    prisma.scriptState.findUnique({ where: { key: "scrape:shopee" } }),
   ]);
 
   return Response.json({
     requests: {
       ml: reqMl?.value ?? null,
       amz: reqAmz?.value ?? null,
-      shopee: reqShopee?.value ?? null,
     },
     last: {
       ml: lastMl?.value ?? null,
       amz: lastAmz?.value ?? null,
-      shopee: lastShopee?.value ?? null,
     },
   });
 }

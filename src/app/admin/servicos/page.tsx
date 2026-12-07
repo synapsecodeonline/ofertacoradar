@@ -89,13 +89,12 @@ export default async function ServicosPage() {
        WHEN "externalId" LIKE 'ml:%' THEN 'Mercado Livre'
        WHEN "externalId" LIKE 'aw:%' THEN 'Awin'
        WHEN "externalId" LIKE 'amz:%' THEN 'Amazon'
-       WHEN "externalId" LIKE 'shopee:%' THEN 'Shopee'
        ELSE 'outros' END AS fonte,
        COUNT(*) AS n, MAX("updatedAt") AS last
      FROM "ofertacoradar"."Product" GROUP BY 1 ORDER BY n DESC`,
   )) as { fonte: string; n: bigint; last: Date | null }[];
 
-  const [syncStates, deadLinksRow, kitRow, subsTotal, scrapeReqMl, scrapeReqAmz, scrapeReqShopee, scrapeMl, scrapeAmz, scrapeShopee, scrapeLogMl, scrapeLogAmz, scrapeLogShopee] =
+  const [syncStates, deadLinksRow, kitRow, subsTotal, scrapeReqMl, scrapeReqAmz, scrapeMl, scrapeAmz, scrapeLogMl, scrapeLogAmz] =
     await Promise.all([
       prisma.syncState.findMany(),
       prisma.scriptState.findUnique({ where: { key: "dead-links" } }).catch(() => null),
@@ -103,13 +102,10 @@ export default async function ServicosPage() {
       prisma.subscriber.count().catch(() => 0),
       prisma.scriptState.findUnique({ where: { key: "scrape-request:ml" } }).catch(() => null),
       prisma.scriptState.findUnique({ where: { key: "scrape-request:amz" } }).catch(() => null),
-      prisma.scriptState.findUnique({ where: { key: "scrape-request:shopee" } }).catch(() => null),
       prisma.scriptState.findUnique({ where: { key: "scrape:ml" } }).catch(() => null),
       prisma.scriptState.findUnique({ where: { key: "scrape:amz" } }).catch(() => null),
-      prisma.scriptState.findUnique({ where: { key: "scrape:shopee" } }).catch(() => null),
       prisma.scriptState.findUnique({ where: { key: "scrape-log:ml" } }).catch(() => null),
       prisma.scriptState.findUnique({ where: { key: "scrape-log:amz" } }).catch(() => null),
-      prisma.scriptState.findUnique({ where: { key: "scrape-log:shopee" } }).catch(() => null),
     ]);
   const deadLinks = Array.isArray(deadLinksRow?.value) ? (deadLinksRow!.value as string[]).length : 0;
 
@@ -167,7 +163,6 @@ export default async function ServicosPage() {
     [
       { key: "ml", name: "Mercado Livre", req: scrapeReqMl, last: scrapeMl, log: scrapeLogMl },
       { key: "amz", name: "Amazon", req: scrapeReqAmz, last: scrapeAmz, log: scrapeLogAmz },
-      { key: "shopee", name: "Shopee", req: scrapeReqShopee, last: scrapeShopee, log: scrapeLogShopee },
     ] as const
   ).map(({ key, name, req, last, log }) => {
     const rv = req?.value as ScrapeVal | undefined;

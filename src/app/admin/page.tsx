@@ -261,7 +261,6 @@ export default async function AdminPage() {
          WHEN "externalId" LIKE 'ml:%' THEN 'ml'
          WHEN "externalId" LIKE 'aw:%' THEN 'awin'
          WHEN "externalId" LIKE 'amz:%' THEN 'amazon'
-         WHEN "externalId" LIKE 'shopee:%' THEN 'shopee'
          ELSE 'outros' END AS src, MAX("updatedAt") AS last
        FROM "ofertacoradar"."Product" GROUP BY 1`,
     ),
@@ -366,7 +365,6 @@ export default async function AdminPage() {
     ml: "Mercado Livre",
     awin: "Awin",
     amazon: "Amazon",
-    shopee: "Shopee",
   };
   for (const [src, last] of lastUpdMap) {
     if (src === "outros" || !last) continue;
