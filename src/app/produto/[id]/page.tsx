@@ -371,7 +371,7 @@ export default async function ProductPage({
               <span className="text-sm font-semibold text-zinc-600 dark:text-zinc-300">
                 Cupom de desconto:
               </span>
-              <CopyCoupon code={product.couponCode} />
+              <CopyCoupon code={product.couponCode} productId={product.id} />
             </div>
           )}
 

@@ -6,6 +6,7 @@ import { urgencyLabel } from "@/lib/urgency";
 import { merchantLogo } from "@/lib/store-logo";
 import { sourceBadgeOf } from "@/lib/sources";
 import { AmazonMark } from "@/components/AmazonMark";
+import { CouponCopyButton } from "@/components/CouponCopyButton";
 import { IconArrowRight, IconFlame, IconTag } from "@/components/Icons";
 
 export default async function ProductCard({
@@ -73,11 +74,14 @@ export default async function ProductCard({
           </span>
         )}
 
-        {/* Cupom */}
+        {/* Cupom — botao copia o codigo e registra coupon_copy (o
+            usuario que so copia nunca passa pelo /ir/) */}
         {product.couponCode && (
-          <span className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] truncate rounded-md border border-dashed border-amber-400/60 bg-zinc-900/90 px-2 py-1 font-mono text-[11px] font-bold tracking-wide text-amber-300 backdrop-blur-sm">
-            {product.couponCode}
-          </span>
+          <CouponCopyButton
+            productId={product.id}
+            code={product.couponCode}
+            className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] cursor-pointer truncate rounded-md border border-dashed border-amber-400/60 bg-zinc-900/90 px-2 py-1 font-mono text-[11px] font-bold tracking-wide text-amber-300 backdrop-blur-sm transition-colors hover:bg-zinc-900"
+          />
         )}
       </div>
 

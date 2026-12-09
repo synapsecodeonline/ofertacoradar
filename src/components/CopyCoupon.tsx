@@ -2,10 +2,20 @@
 
 import { useState } from "react";
 
-export default function CopyCoupon({ code }: { code: string }) {
+export default function CopyCoupon({ code, productId }: { code: string; productId?: number }) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
+    // registra o resgate do cupom (Event "coupon_copy") — medir intencao
+    // sem exigir clique no /ir/
+    if (productId) {
+      fetch("/api/coupon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: productId }),
+        keepalive: true,
+      }).catch(() => {});
+    }
     try {
       await navigator.clipboard.writeText(code);
     } catch {
