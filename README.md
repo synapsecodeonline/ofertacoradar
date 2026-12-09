@@ -262,7 +262,7 @@ npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 
 | Var | Obrigatória | Descrição |
 |---|---|---|
-| `DATABASE_URL` | ✅ | Postgres local `pg-site` — `127.0.0.1:5432` p/ scripts; container `site-web` usa `pg-site:5432` via override no compose |
+| `DATABASE_URL` | ✅ | Postgres `pg-site` na VPS — `127.0.0.1:5432` p/ scripts no host do VPS; container `site-web` usa `pg-site:5432` |
 | `LOMADEE_API_KEY` | uma das duas* | API affiliate Lomadee (`x-api-key`) — habilita sync incremental + shortener |
 | `LOMADEE_API_URL` | não | default `https://api.lomadee.com.br` |
 | `LOMADEE_PRODUCTS` | não | `=1` importa catálogo `/affiliate/products` no sync **manual** |
@@ -336,7 +336,7 @@ npm run amz:scrape -- --max-new 5  # no maximo 5 produtos NOVOS (resto so atuali
 - **Rate limit**: pausa de 5s entre páginas; se a Amazon devolver página de bloqueio (~4KB) ou HTTP 503, o script tenta **fallback via Chromium logado** (mesma sessão do verify — fingerprint de browser real) e aborta se ambos falharem. Não rode em loop.
 - **Layout mudou?** Se uma página válida retornar "0 produtos extraídos", o parser (`extract()`) precisa de ajuste — os seletores atuais estão comentados no script.
 - Requer `.env` com `DATABASE_URL` (e `AMZ_TAG`, com default `synapsecodeon-20`).
-- **Agendamento local**: `scripts/amz-cron.sh` é o wrapper para cron (`0 7 * * *` → scrape com `--max-new 5` + verify). Por padrão roda **em Docker** (`deploy/amazon/docker-compose.yml`, profile `scrape`, imagem `mcr.microsoft.com/playwright` + repo/sessão montados) com fallback pra execução local se o Docker estiver desligado; loga em `logs/amz-scrape.log`. Exige a máquina ligada; se a Amazon bloquear, o script aborta e o log mostra.
+- **Agendamento (VPS)**: `scripts/amz-cron.sh` é o wrapper para cron (`0 7 * * *` → scrape com `--max-new 5` + verify). Roda **em Docker** (`deploy/amazon/docker-compose.yml`, profile `scrape`, imagem `mcr.microsoft.com/playwright` + repo/sessão montados) com fallback pra execução local se o Docker estiver desligado; loga em `logs/amz-scrape.log`. **Atenção**: no VPS o IP é de datacenter — se a Amazon bloquear, migrar o scrape de volta pro PC (IP residencial) ou usar proxy residencial.
 
 ### Verificação de elegibilidade de afiliado (`scripts/amz-verify.ts` → `npm run amz:verify`)
 
@@ -373,7 +373,7 @@ npm run recategorize         # dry-run da reclassificacao de categorias
 npm run recategorize -- --apply   # aplica (cuidado: reclassifica o banco)
 npm run db:push    # prisma db push
 npx tsc --noEmit   # typecheck
-docker compose -f deploy/site/docker-compose.yml up -d --build   # deploy manual (rebuild)
+docker compose --env-file .env up -d --build   # rebuild do site (roda na VPS em /opt/ofertacoradar)
 ```
 
 > O Postgres local `pg-site` aceita `db push` sem problema (sem pooler, role dono). Tabelas vivem no schema `ofertacoradar` (`@@schema` em todos os models) — o `search_path` cobre queries sem qualificação.

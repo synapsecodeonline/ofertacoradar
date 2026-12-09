@@ -12,7 +12,7 @@
 // Roda no cron semanal (recategorize-cron.sh) e manual:
 //   npm run retention
 import { prisma } from "../src/lib/db";
-import { purgeProducts } from "../src/lib/product-purge";
+import { purgeProducts, capScrapeSources } from "../src/lib/product-purge";
 
 const PRICE_HISTORY_DAYS = 180;
 const EVENT_DAYS = 90;
@@ -34,8 +34,10 @@ async function main() {
     where: { createdAt: { lt: new Date(Date.now() - CLICK_DAYS * 864e5) } },
   });
   const exp = await purgeProducts({ endsAt: { lt: new Date() } });
+  const caps = await capScrapeSources();
   console.log(
-    `retencao: PriceHistory -${ph} | Event -${ev.count} | Click -${cl.count} | expirados -${exp}`,
+    `retencao: PriceHistory -${ph} | Event -${ev.count} | Click -${cl.count} | expirados -${exp}` +
+      (caps.length ? ` | cap: ${caps.join(" ; ")}` : ""),
   );
 }
 

@@ -17,6 +17,7 @@ import { prisma } from "../src/lib/db";
 import { reportScrape } from "../src/lib/scrape-state";
 import { amzUrl, amzAffiliateUrl } from "../src/lib/amazon";
 import { upsertByExternalId } from "../src/lib/upsert";
+import { capScrapeSources } from "../src/lib/product-purge";
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
@@ -485,11 +486,13 @@ async function main() {
     `\nPronto: ${total} unicos | ${inserted} gravados (${newCount} novos, ${updated} atualizados) | ${skipped} pulados | ${errors} paginas com erro.\n` +
       `Amazon ativos no site: ${ativos}`,
   );
-  if (!DRY)
+  if (!DRY) {
+    for (const line of await capScrapeSources()) console.log(`cap: ${line}`);
     await reportScrape("amz", true, {
       total, gravados: inserted, novos: newCount, atualizados: updated,
       pulados: skipped, erros: errors, ativos,
     });
+  }
 }
 
 main()

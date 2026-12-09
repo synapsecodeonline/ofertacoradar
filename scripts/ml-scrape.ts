@@ -15,7 +15,7 @@
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { upsertByExternalId } from "../src/lib/upsert";
 import { reportScrape } from "../src/lib/scrape-state";
-import { purgeProductsByIds } from "../src/lib/product-purge";
+import { purgeProductsByIds, capScrapeSources } from "../src/lib/product-purge";
 import { prisma } from "../src/lib/db";
 import { homedir } from "os";
 import { join } from "path";
@@ -371,11 +371,13 @@ async function run() {
     `\nPronto: ${total} unicos | ${newCount} novos + ${updated} atualizados | ${skipped} pulados | ${errors} erros.\n` +
       `ML ativos no site: ${ativos}`,
   );
-  if (!DRY)
+  if (!DRY) {
+    for (const line of await capScrapeSources()) console.log(`cap: ${line}`);
     await reportScrape("ml", true, {
       total, novos: newCount, atualizados: updated, pulados: skipped,
       erros: errors, ativos,
     });
+  }
 }
 
 run()
