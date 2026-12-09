@@ -28,6 +28,6 @@ sed -i "s|^STATS_EXCLUDE_IPS=.*|STATS_EXCLUDE_IPS=$NEW_LIST|" "$ENV_FILE"
 log "IP mudou/novo: $CURRENT — lista agora: $NEW_LIST"
 
 # recria site-web com o novo env (sem rebuild — env_file e runtime)
-docker compose --env-file .env -f deploy/site/docker-compose.yml up -d >> "$LOG" 2>&1 \
+docker compose --env-file .env -f docker-compose.yml up -d >> "$LOG" 2>&1 \
   && log "site-web recriado com STATS_EXCLUDE_IPS atualizado" \
   || log "ERRO ao recriar site-web"

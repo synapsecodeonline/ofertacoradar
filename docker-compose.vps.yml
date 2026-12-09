@@ -1,0 +1,37 @@
+name: ofertacoradar
+services:
+  web:
+    build:
+      context: .
+      dockerfile: deploy/site/Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
+        NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID:-}
+        NEXT_PUBLIC_META_PIXEL_ID: ${NEXT_PUBLIC_META_PIXEL_ID:-}
+        NEXT_PUBLIC_INSTAGRAM_URL: ${NEXT_PUBLIC_INSTAGRAM_URL:-}
+        NEXT_PUBLIC_CHATWOOT_BASE_URL: ${NEXT_PUBLIC_CHATWOOT_BASE_URL:-}
+        NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN: ${NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN:-}
+    image: ofertacoradar-site:latest
+    container_name: site-web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=512
+      - DATABASE_URL=postgresql://ofertacorador:Of3rt4Radar!Local@pg-site:5432/ofertacorador
+    networks:
+      - apps
+      - db
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.oferta-radar.rule=Host(`ofertacoradar.com.br`) || Host(`www.ofertacoradar.com.br`)
+      - traefik.http.routers.oferta-radar.entrypoints=websecure
+      - traefik.http.routers.oferta-radar.tls.certresolver=letsencrypt
+      - traefik.http.services.oferta.loadbalancer.server.port=3000
+
+networks:
+  apps:
+    external: true
+  db:
+    external: true
+    name: ofertacorador-db
