@@ -8,7 +8,7 @@
 - [x] ~~Conta Resend~~ — domínio `ofertacoradar.com.br` verificado;
       envio liberado com `RESEND_FROM=kit@ofertacoradar.com.br`.
 - [x] ~~Domínio próprio~~ — `ofertacoradar.com.br` + `www` self-hosted via
-      Cloudflare Tunnel → container `site-web` (Docker local). SSL automático;
+      Traefik/Let's Encrypt no VPS Hostinger → container `site-web`. SSL automático;
       `NEXT_PUBLIC_SITE_URL` atualizado; Search Console verificado e sitemap
       processado (índice + sub-sitemaps de 1000 URLs).
 - [x] ~~Mercado Livre~~ — OAuth concluído, mas o ML bloqueia preços de
@@ -57,14 +57,13 @@
       permanecem por performance.
 - [ ] **~600 produtos em "outros"** — maioria banners de campanha sem sinal
       textual. Retorno decrescente; reavaliar só se incomodar.
-- [x] ~~**Recategorizar periodicamente**~~ — semanal no cron local
+- [x] ~~**Recategorizar periodicamente**~~ — semanal no cron do VPS
       (`recategorize-cron.sh`, dom 6h).
 - [ ] **Rodízio de música do kit** — já existe via `music/*.mp3`; adicionar
       mais faixas conforme o gosto.
-- [ ] **Migração para VPS** — hoje TUDO roda no PC local (site, banco,
-      chatwoot, scrapers): PC desligado/sem internet = site fora do ar.
-      Arquitetura pronta pra replicar (compose files + tunnel); avaliar VPS
-      antes ou logo após o lançamento conforme o tráfego.
+- [x] ~~**Migração para VPS**~~ — **concluída 09/12/2026**: site + Chatwoot +
+      Postgres + crons/scrapers rodando na VPS Hostinger (187.127.8.18).
+      PC local pode ficar desligado.
 - [ ] **SITE_HEALTHCHECK_URL** — `scripts/site-health.sh` (cron */5min) já
       está no ar mas é no-op até criar um check no healthchecks.io e
       preencher a URL no `.env` (mesmo formato do KIT_HEALTHCHECK_URL).
@@ -124,10 +123,10 @@
   validado + rotação 14, restore testado), monitor de uptime
   `site-health.sh` */5min → healthchecks.io, 52 testes vitest (upsert,
   purge, bots, format, ratelimit, categories).
-- **100% fora do Supabase/Vercel** — Postgres local `pg-site` + auth por senha
-  única (`ADMIN_PASSWORD` → cookie HMAC) + site self-hosted em Docker +
-  Cloudflare Tunnel. Workflows do GitHub Actions removidos (jobs rodam no cron
-  local).
+- **100% fora do Supabase/Vercel/PC local** — Postgres `pg-site` na VPS +
+  auth por senha única (`ADMIN_PASSWORD` → cookie HMAC) + site self-hosted
+  em Docker na VPS Hostinger + Traefik/Let's Encrypt. Workflows do GitHub
+  Actions removidos (jobs rodam no crontab do VPS).
 - **Sync de preços desacoplado** — ciclo `main` (catálogo/preços) e ciclo
   `links` (validação HTTP) independentes na `SyncState`; preços atualizam
   ~1x por ciclo completo em vez de ~1x/dia.

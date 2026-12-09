@@ -14,11 +14,11 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 |---|---|
 | Framework | Next.js 16 (App Router, Turbopack, `cacheComponents` off) |
 | UI | React 19 + Tailwind CSS 4 |
-| Banco | PostgreSQL local dedicado `pg-site` (Docker, rede própria) via Prisma 6 (`prisma-client-js`, schema `ofertacoradar`) |
+| Banco | PostgreSQL dedicado `pg-site` (Docker na VPS, rede própria) via Prisma 6 (`prisma-client-js`, schema `ofertacoradar`) |
 | Auth | Senha única (`ADMIN_PASSWORD` → cookie HMAC) — somente `/admin` e `/api/admin/*` |
-| Deploy | **Docker local** (WSL2) + Cloudflare Tunnel — site + Chatwoot + Postgres + scrapers, tudo no PC |
-| Sync 24/7 | **cron local**: `scrape-dispatch.sh` (1min) + `/api/cron/sync?key=$CRON_SECRET` |
-| Rotinas agendadas | **cron local** (`crontab`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17 — ver `scripts/` |
+| Deploy | **VPS Hostinger** (`187.127.8.18`, Docker + Traefik/Let's Encrypt) — site + Chatwoot + Postgres + crons/scrapers; PC local não precisa ficar ligado |
+| Sync 24/7 | **cron no VPS** (`crontab` root): `scrape-dispatch.sh` (1min) + `/api/cron/sync?key=$CRON_SECRET` |
+| Rotinas agendadas | **cron no VPS** (`crontab` root em `/opt/ofertacoradar`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17 — ver `scripts/` |
 | Saúde das rotinas | healthchecks.io (`KIT_HEALTHCHECK_URL`) — alerta se o kit não rodar |
 | Parser de feed | `fast-xml-parser` |
 | Vídeo do kit | `ffmpeg-static` (reel 1080×1920 com xfade, Ken Burns, gradiente, legendas ASS) |
@@ -49,21 +49,20 @@ npm run dev          # http://localhost:3000
 
 | Serviço | Papel |
 |---|---|
-| **Docker local** (`deploy/site/`) | Hosting do Next.js (standalone) + `/api/cron/sync` — exposto via Cloudflare Tunnel (`ofertacoradar.com.br` → `site-web:3000`) |
+| **VPS Docker** (`docker-compose.yml` raiz) | Hosting do Next.js (standalone) + `/api/cron/sync` — exposto via Traefik (`ofertacoradar.com.br` → `site-web:3000`). `deploy/site/` segue válido p/ dev local |
 | **Postgres `pg-site`** (`deploy/pg/docker-compose.yml`) | Banco do catálogo — container `pg-site-postgres`, rede `ofertacorador-db`, volume `pg-site-data`. Substituiu o Supabase (nov/2026) por quota de egress. Dump em `backups/` |
 | **Chatwoot** (`deploy/chatwoot/`) | Atendimento 24/7 self-hosted + bot IA (`deploy/chatwoot/bot/`) — `chat.ofertacoradar.com.br` |
-| **cron local** (`crontab`) | Todos os jobs: sync/scrapes, kit diário, reconciliação Lomadee, backup do banco, uptime, recategorização — ver `scripts/` |
+| **cron no VPS** (`crontab` root) | Todos os jobs: sync/scrapes, kit diário, reconciliação Lomadee, backup do banco, uptime, recategorização — ver `scripts/` |
 | **Resend** | Email do kit — `kit@ofertacoradar.com.br` (domínio verificado) |
 | **healthchecks.io** | Dead-man's switch do kit (alerta se não pingar) |
 | **Search Console / Merchant Center / GA4** | SEO, Google Shopping feed, analytics |
 | **Lomadee / Mercado Livre / Awin / Amazon / SerpApi** | Fontes de afiliado e dados de produto |
 
-**Tudo roda local** no PC (WSL2 + Docker): site (`site-web`), banco
-(`pg-site`), Chatwoot completo + bot IA, scrapers ML/Amazon via cron e
-dispatcher de scrape. Exposição pública via **Cloudflare Tunnel** com
-**proxy ativado + Bot Fight Mode** (bots filtrados na borda, dez/2026).
-**Consequência**: PC desligado/sem internet = site e chat fora do ar.
-Migração para VPS está planejada (arquitetura pronta para replicar).
+**Tudo roda na VPS Hostinger** (`187.127.8.18`, Docker + Traefik):
+site (`site-web`), banco (`pg-site`), Chatwoot completo + bot IA,
+crons/scrapers ML/Amazon via crontab root. Exposição pública via
+Traefik + Let's Encrypt; DNS na Cloudflare (proxy desativado p/ DNS only).
+Migração concluída em 09/12/2026 — PC local pode ficar desligado.
 
 ---
 
@@ -136,9 +135,9 @@ Prefixo em `Product.externalId` define a fonte (`src/lib/sources.ts`):
 
 ## Kit diário do Instagram (`scripts/daily-kit.ts`)
 
-Automação completa de divulgação: todo dia **08:00** o cron local
+Automação completa de divulgação: todo dia **08:00** o cron do VPS
 (`scripts/kit-cron.sh`, flock) roda `npm run kit:daily`, enviando um
-email com tudo pronto para postar — direto no `pg-site` local.
+email com tudo pronto para postar — direto no `pg-site`.
 
 > Healthcheck em healthchecks.io (`KIT_HEALTHCHECK_URL`) alerta se o
 > run não acontecer.
@@ -320,7 +319,7 @@ npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 
 ### Scraper Amazon local (`scripts/amz-scrape.ts` → `npm run amz:scrape`)
 
-A Amazon bloqueia IP de datacenter (Cloudflare Tunnel/host cloud retorna 503/captcha), então o catálogo `amz:` é alimentado por **scraping rodado na sua máquina** (IP residencial) — em Docker `deploy/amazon/` com fallback local:
+A Amazon bloqueia IP de datacenter (503/captcha), então o catálogo `amz:` é alimentado por **scraping via Playwright** — em Docker `deploy/amazon/` no VPS (sessão em `~/.config/ofertacoradar/amz-state.json`). Se a Amazon passar a bloquear o IP do VPS, migrar o scrape de volta p/ máquina local ou usar proxy residencial:
 
 ```bash
 npm run amz:scrape -- --dry        # testa: lista produtos sem gravar
