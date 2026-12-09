@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 AMZ_DIR="deploy/amazon"
 if docker info >/dev/null 2>&1; then
-  docker compose -f "$AMZ_DIR/docker-compose.yml" --profile scrape run --rm scrape >> logs/amz-cron.log 2>&1
+  docker compose -f "$AMZ_DIR/docker-compose.yml" --profile scrape run --rm scrape-amz >> logs/amz-cron.log 2>&1
   exit $?
 fi
 

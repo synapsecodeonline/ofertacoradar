@@ -13,9 +13,17 @@ x-chatwoot-base: &chatwoot-base
   restart: unless-stopped
 
 services:
-  postgres:
+  # renomeado p/ chatwoot-pg: o compose unificado da raiz inclui este
+  # arquivo junto com deploy/pg (service "pg") — nomes nao podem colidir.
+  # O alias "postgres" na rede default mantem POSTGRES_HOST=postgres
+  # do .env funcionando.
+  chatwoot-pg:
     image: pgvector/pgvector:pg16
     container_name: chatwoot-postgres
+    networks:
+      default:
+        aliases:
+          - postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USERNAME}
@@ -45,7 +53,7 @@ services:
     <<: *chatwoot-base
     container_name: chatwoot-rails
     depends_on:
-      postgres:
+      chatwoot-pg:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -64,7 +72,7 @@ services:
     <<: *chatwoot-base
     container_name: chatwoot-sidekiq
     depends_on:
-      postgres:
+      chatwoot-pg:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -119,8 +127,25 @@ services:
       - rails
 
 volumes:
+  # nomes pinados: no compose unificado da raiz o projeto muda para
+  # "ofertacoradar" e sem name: os volumes virariam ofertacoradar_*
+  # (vazios — chatwoot perderia banco/uploads). Estes nomes ja existem.
   postgres_data:
+    name: chatwoot_postgres_data
   redis_data:
+    name: chatwoot_redis_data
   chatwoot_storage:
+    name: chatwoot_chatwoot_storage
   caddy_data:
+    name: chatwoot_caddy_data
   caddy_config:
+    name: chatwoot_caddy_config
+
+networks:
+  # No compose unificado (include na raiz) o "default" do projeto pai
+  # seria ofertacoradar_default — nomeando aqui como chatwoot_default
+  # (externa, ja existe) os servicos do chatwoot continuam na MESMA
+  # rede de antes, alcancaveis pelo tunnel (site-web/rails/bot).
+  default:
+    name: chatwoot_default
+    external: true

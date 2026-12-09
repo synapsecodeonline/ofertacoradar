@@ -9,7 +9,7 @@
 #   chromelibs         → libs extras do WSL (LD_LIBRARY_PATH)
 name: ml
 services:
-  scrape:
+  scrape-ml:
     build:
       context: ../amazon
       dockerfile: Dockerfile

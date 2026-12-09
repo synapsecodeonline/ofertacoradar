@@ -244,7 +244,7 @@ async function dispatch(src: ScrapeSrc) {
         // o entrypoint (run-scrape.sh) antes dos args do admin
         out = await run("docker", [
           "compose", "-f", "deploy/ml/docker-compose.yml",
-          "--profile", "scrape", "run", "--rm", "scrape",
+          "--profile", "scrape", "run", "--rm", "scrape-ml",
           "bash", "deploy/ml/run-scrape.sh", ...extraArgs,
         ], runOpts);
       } else {
@@ -257,7 +257,7 @@ async function dispatch(src: ScrapeSrc) {
       if (useDocker) {
         out = await run("docker", [
           "compose", "-f", "deploy/amazon/docker-compose.yml",
-          "--profile", "scrape", "run", "--rm", "scrape",
+          "--profile", "scrape", "run", "--rm", "scrape-amz",
           "bash", "deploy/amazon/run-scrape.sh", ...extraArgs,
         ], runOpts);
       } else {

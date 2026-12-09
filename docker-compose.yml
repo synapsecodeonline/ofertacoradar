@@ -1,0 +1,22 @@
+# Compose unificado do Ofertaço Radar — inclui todos os serviços do
+# projeto num único projeto Compose ("ofertacoradar").
+#
+# Uso:
+#   docker compose --env-file .env up -d          # sobe TUDO sempre-ligado
+#                                                  # (pg + site + chatwoot + tunnel)
+#   docker compose --env-file .env run --rm scrape-ml   # scrape ML sob demanda
+#   docker compose --env-file .env run --rm scrape-amz  # scrape Amazon sob demanda
+#
+# Os scrapers usam profile "scrape" — `up -d` NÃO os sobe; eles rodam
+# via `docker compose run` (cron/dispatch/admin), igual antes.
+#
+# NOTA: os arquivos em deploy/ continuam existindo pra uso isolado,
+# mas os services foram renomeados pra nao colidir no merge
+# (pg postgres→pg, chatwoot postgres→chatwoot-pg, scrape→scrape-ml/amz).
+name: ofertacoradar
+include:
+  - deploy/pg/docker-compose.yml
+  - deploy/site/docker-compose.yml
+  - deploy/chatwoot/docker-compose.yml
+  - deploy/ml/docker-compose.yml
+  - deploy/amazon/docker-compose.yml

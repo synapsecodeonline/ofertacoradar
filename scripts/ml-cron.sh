@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 ML_DIR="deploy/ml"
 if docker info >/dev/null 2>&1; then
-  docker compose -f "$ML_DIR/docker-compose.yml" --profile scrape run --rm scrape >> logs/ml-cron.log 2>&1
+  docker compose -f "$ML_DIR/docker-compose.yml" --profile scrape run --rm scrape-ml >> logs/ml-cron.log 2>&1
   exit $?
 fi
 

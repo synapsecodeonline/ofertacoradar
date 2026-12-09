@@ -8,7 +8,7 @@
 #   chromelibs      → libs extras usadas no WSL (LD_LIBRARY_PATH)
 name: amz
 services:
-  scrape:
+  scrape-amz:
     build: .
     image: ofertacoradar-amz-scrape:latest
     profiles: ["scrape"]
