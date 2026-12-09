@@ -111,6 +111,11 @@
   nada fica invisível. `isBot` parou de descartar o navegador interno do
   WhatsApp (só o preview de link é bot). Reconciliação diária de pedidos
   Lomadee × cliques em `scripts/lomadee-orders.ts`.
+- **Higiene de estatísticas (09/12)** — clique em `/ir/` sem `ocr_sid`
+  virou `click_filtered:nosid` (scraper direto no redirect: ~94% dos
+  cliques eram fake; ~5k removidos do banco). Copiar cupom grava
+  `Event` `coupon_copy` via `POST /api/coupon` — cobre o resgate sem
+  clique que gerava vendas Lomadee "invisíveis" (UP Kids).
 - **Títulos limpos em todo lugar** — `cleanTitle()` (`src/lib/format.ts`)
   remove pontuação pendurada (`/`, `.`, `!`) e espaços duplos; aplicado no
   reel/cards/email (via `toKitItem`), página do produto, busca, card OG
