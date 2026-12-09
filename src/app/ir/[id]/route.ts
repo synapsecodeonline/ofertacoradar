@@ -89,6 +89,10 @@ export async function GET(
     // admin logado (cookie admin_session) — nao conta proprio clique
     else if (hasAdminSession(request.headers.get("cookie")))
       filterReason = "admin";
+    // sem sessao: cookie ocr_sid so existe depois que uma pagina carrega
+    // (PageViewTracker). Milhares de cliques/dia sem sid = scraper
+    // batendo direto em /ir/ com UA de browser real — nao e visitante.
+    else if (!sid) filterReason = "nosid";
     // flood: rajada de cliques — UA generico de scraper passa pelo
     // isBot, o volume denuncia. Tres tetos por IP (in-memory): 20
     // cliques/min (humano real clica poucos cards por minuto — cada
