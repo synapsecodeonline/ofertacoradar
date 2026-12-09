@@ -1,22 +1,37 @@
-# Compose unificado do Ofertaço Radar — inclui todos os serviços do
-# projeto num único projeto Compose ("ofertacoradar").
-#
-# Uso:
-#   docker compose --env-file .env up -d          # sobe TUDO sempre-ligado
-#                                                  # (pg + site + chatwoot + tunnel)
-#   docker compose --env-file .env run --rm scrape-ml   # scrape ML sob demanda
-#   docker compose --env-file .env run --rm scrape-amz  # scrape Amazon sob demanda
-#
-# Os scrapers usam profile "scrape" — `up -d` NÃO os sobe; eles rodam
-# via `docker compose run` (cron/dispatch/admin), igual antes.
-#
-# NOTA: os arquivos em deploy/ continuam existindo pra uso isolado,
-# mas os services foram renomeados pra nao colidir no merge
-# (pg postgres→pg, chatwoot postgres→chatwoot-pg, scrape→scrape-ml/amz).
 name: ofertacoradar
-include:
-  - deploy/pg/docker-compose.yml
-  - deploy/site/docker-compose.yml
-  - deploy/chatwoot/docker-compose.yml
-  - deploy/ml/docker-compose.yml
-  - deploy/amazon/docker-compose.yml
+services:
+  web:
+    build:
+      context: .
+      dockerfile: deploy/site/Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
+        NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID:-}
+        NEXT_PUBLIC_META_PIXEL_ID: ${NEXT_PUBLIC_META_PIXEL_ID:-}
+        NEXT_PUBLIC_INSTAGRAM_URL: ${NEXT_PUBLIC_INSTAGRAM_URL:-}
+        NEXT_PUBLIC_CHATWOOT_BASE_URL: ${NEXT_PUBLIC_CHATWOOT_BASE_URL:-}
+        NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN: ${NEXT_PUBLIC_CHATWOOT_WEBSITE_TOKEN:-}
+    image: ofertacoradar-site:latest
+    container_name: site-web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=512
+      - DATABASE_URL=postgresql://ofertacorador:Of3rt4Radar!Local@pg-site:5432/ofertacorador
+    networks:
+      - apps
+      - db
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.oferta-radar.rule=Host(`ofertacoradar.com.br`) || Host(`www.ofertacoradar.com.br`)
+      - traefik.http.routers.oferta-radar.entrypoints=websecure
+      - traefik.http.routers.oferta-radar.tls.certresolver=letsencrypt
+      - traefik.http.services.oferta.loadbalancer.server.port=3000
+
+networks:
+  apps:
+    external: true
+  db:
+    external: true
+    name: ofertacorador-db
