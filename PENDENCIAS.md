@@ -111,10 +111,6 @@
   nada fica invisível. `isBot` parou de descartar o navegador interno do
   WhatsApp (só o preview de link é bot). Reconciliação diária de pedidos
   Lomadee × cliques em `scripts/lomadee-orders.ts`.
-- **Patch dashboard Chatwoot** — nome do contato na lista de conversas
-  não trunca mais (wrap em vez de ellipsis). Script idempotente em
-  `deploy/chatwoot/patch-conv-name.sh`; **re-rodar se o container
-  `chatwoot-rails` for recriado/upgradado**.
 - **Higiene de estatísticas (09/12)** — clique em `/ir/` sem `ocr_sid`
   virou `click_filtered:nosid` (scraper direto no redirect: ~94% dos
   cliques eram fake; ~5k removidos do banco). Copiar cupom grava
