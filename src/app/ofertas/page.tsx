@@ -54,7 +54,7 @@ const LINKS = [
     sub: "Corre que acaba",
   },
   {
-    href: "/?aba=cupons",
+    href: "/?aba=cupons#catalogo",
     icon: "🎟️",
     title: "Cupons de desconto",
     sub: "Cupom certo, preço menor",

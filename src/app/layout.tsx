@@ -170,13 +170,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <div className="flex items-center gap-2">
               <nav className="hidden items-center gap-1 rounded-full border border-zinc-200/70 bg-zinc-100/70 p-1 text-sm font-semibold dark:border-zinc-800 dark:bg-zinc-900/70 sm:flex">
               <HashLink
-                href="/"
+                href="/#catalogo"
                 className="rounded-full px-4 py-1.5 text-zinc-600 transition-all hover:bg-white hover:text-emerald-600 hover:shadow-sm dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 Produtos
               </HashLink>
               <HashLink
-                href="/?aba=cupons"
+                href="/?aba=cupons#catalogo"
                 className="rounded-full px-4 py-1.5 text-zinc-600 transition-all hover:bg-white hover:text-emerald-600 hover:shadow-sm dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 Cupons
@@ -189,13 +189,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           {/* Menu mobile: fileira de pills com scroll horizontal */}
           <nav className="flex items-center gap-1 overflow-x-auto border-t border-zinc-200/60 px-4 py-2 [scrollbar-width:none] dark:border-zinc-800/60 sm:hidden [&::-webkit-scrollbar]:hidden">
               <HashLink
-                href="/"
+                href="/#catalogo"
                 className="shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold text-zinc-600 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:text-zinc-300 dark:hover:bg-emerald-950/40"
               >
                 Produtos
               </HashLink>
               <HashLink
-                href="/?aba=cupons"
+                href="/?aba=cupons#catalogo"
                 className="shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold text-zinc-600 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:text-zinc-300 dark:hover:bg-emerald-950/40"
               >
                 Cupons
@@ -223,12 +223,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">
                 Navegação
               </p>
-              <Link href="/" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+              <HashLink href="/#catalogo" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Produtos
-              </Link>
-              <Link href="/?aba=cupons" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+              </HashLink>
+              <HashLink href="/?aba=cupons#catalogo" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Cupons
-              </Link>
+              </HashLink>
               <Link href="/sobre" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Sobre
               </Link>
