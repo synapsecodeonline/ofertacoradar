@@ -111,6 +111,10 @@
   nada fica invisível. `isBot` parou de descartar o navegador interno do
   WhatsApp (só o preview de link é bot). Reconciliação diária de pedidos
   Lomadee × cliques em `scripts/lomadee-orders.ts`.
+- **Limpeza diaria de disco** — `scripts/cleanup.sh` no cron 5h45 da VPS
+  (builder prune >24h, dangling images, journal, /tmp). Primeira execucao
+  recuperou ~8 GB (disco 81%→62%). Credenciais OAuth do ML morreram —
+  catálogo ml:/amz: depende 100% dos scrapes (ML 9h, Amazon 7h).
 - **Higiene de estatísticas (09/12)** — clique em `/ir/` sem `ocr_sid`
   virou `click_filtered:nosid` (scraper direto no redirect: ~94% dos
   cliques eram fake; ~5k removidos do banco). Copiar cupom grava
