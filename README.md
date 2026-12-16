@@ -18,7 +18,7 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 | Auth | Senha única (`ADMIN_PASSWORD` → cookie HMAC) — somente `/admin` e `/api/admin/*` |
 | Deploy | **VPS Hostinger** (`187.127.8.18`, Docker + Traefik/Let's Encrypt) — site + Chatwoot + Postgres + crons/scrapers; PC local não precisa ficar ligado |
 | Sync 24/7 | **cron no VPS** (`crontab` root): `scrape-dispatch.sh` (1min) + `/api/cron/sync?key=$CRON_SECRET` |
-| Rotinas agendadas | **cron no VPS** (`crontab` root em `/opt/ofertacoradar`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17 — ver `scripts/` |
+| Rotinas agendadas | **cron no VPS** (`crontab` root em `/opt/ofertacoradar`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17, limpeza de disco 5h45 (`cleanup.sh`) — ver `scripts/` |
 | Saúde das rotinas | healthchecks.io (`KIT_HEALTHCHECK_URL`) — alerta se o kit não rodar |
 | Parser de feed | `fast-xml-parser` |
 | Vídeo do kit | `ffmpeg-static` (reel 1080×1920 com xfade, Ken Burns, gradiente, legendas ASS) |
