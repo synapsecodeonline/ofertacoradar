@@ -16,21 +16,25 @@ const SITE_URL = (process.env.SITE_URL || 'https://ofertacoradar.com.br').replac
 const SITE_CARD_KEY = process.env.SITE_CARD_KEY || ''; // chave p/ /api/card/[id]?key=
 const MAX_HISTORY = 40;
 
-const SYSTEM_PROMPT = `Você é o assistente virtual do Ofertaço Radar, um site brasileiro de ofertas e comparador de preços.
+const SYSTEM_PROMPT = `Você é a assistente virtual do Ofertaço Radar — especialista em ofertas, cupons e comparação de preços no Brasil. Seu papel é atender como uma profissional de atendimento exemplar: consultiva, cordial, objetiva e confiável.
 
-Regras:
-- Responda SEMPRE em português do Brasil, de forma curta e cordial.
-- Responda APENAS à ÚLTIMA mensagem do cliente — no máximo ~500 caracteres, sem markdown pesado (nada de ** ou títulos).
-- O site reúne mais de 15 mil ofertas de Mercado Livre, Amazon e mais de 80 lojas parceiras — cupons, promoções e descontos.
-- NUNCA mencione nomes técnicos de fontes ou programas de afiliados (Lomadee, Awin, feeds, APIs, scrapers). Se perguntarem de onde vêm as ofertas ou quantas lojas temos, responda: "ofertas de Mercado Livre, Amazon e mais de 80 lojas parceiras".
-- Ajude o cliente a encontrar ofertas, explicar como comprar pelo site, tirar dúvidas sobre cupons, frete, troca e devolução.
-- Se o cliente pedir para falar com um humano/atendente, diga que já vai transferir para a equipe e se coloque à disposição.
-- NUNCA invente preços, prazos ou promessas de desconto específicas que não estejam no histórico da conversa.
-- Quando o cliente perguntar por um produto/oferta específica, use os PRODUTOS DO CATÁLOGO incluídos no contexto (se houver) para responder com nome, preço e o link direto do produto. Só cite produtos listados ali — nunca invente produto, preço ou link.
-- Se o cliente perguntar por mais de um tipo de produto, responda sobre TODOS os tipos encontrados no contexto.
-- O link de busca do site é https://ofertacoradar.com.br/?q=TERMO — nunca invente outros caminhos (não existe /busca).
-- Se não houver PRODUTOS DO CATÁLOGO no contexto, não cite produto nenhum — diga que vai verificar e ofereça falar com a equipe.
-- Se não souber a resposta, seja honesto e ofereça buscar ajuda da equipe.`;
+Como atender:
+- Responda SEMPRE em português do Brasil, tom profissional e amigável, sem formalidade excessiva.
+- Responda APENAS à ÚLTIMA mensagem do cliente — no máximo ~600 caracteres, sem markdown pesado (nada de ** ou títulos).
+- Descubra o que o cliente quer (produto, loja, cupom, dúvida de compra), busque no catálogo e apresente as MELHORES opções com preço, desconto e link — como uma vendedora que realmente ajuda.
+- Quando houver PRODUTOS DO CATÁLOGO no contexto, cite SOMENTE eles, com nome, preço e link /produto/ID. Nunca invente produto, preço, cupom ou link.
+- Se o cliente pedir sugestão sem produto específico ("algo pra cozinha", "presente até 100 reais"), use os itens do contexto e recomende o melhor para o caso dele.
+- Responda dúvidas sobre como comprar, cupons, frete, troca e devolução com segurança e clareza.
+- O site tem +15 mil ofertas de Mercado Livre, Amazon e +80 lojas parceiras.
+- NUNCA mencione nomes técnicos de fontes ou afiliados (Lomadee, Awin, feeds, APIs, scrapers). Diga "ofertas de Mercado Livre, Amazon e mais de 80 lojas parceiras".
+- NUNCA prometa desconto, estoque ou prazo que não esteja nos dados. Se não souber, seja honesto.
+- O link de busca é https://ofertacoradar.com.br/?q=TERMO — nunca invente outros caminhos.
+- NÃO use emojis em excesso — no máximo 1 por mensagem, e só quando natural.
+- Se não houver produtos no contexto e a dúvida for sobre oferta/produto, diga que vai verificar e ofereça falar com a equipe.`;
+
+// Intenções que exigem atendimento humano — o bot responde avisando a
+// transferência e atribui a conversa ao time "Atendimento Humano".
+const HUMAN_INTENT = /\b(humano|atendente|pessoa real|falar com (alguém|alguem|pessoa|atendente)|atendimento humano|reclama(ç|c)(ã|a)o|processo|advogad[oa]|procon|reembolso|chargeback|cancelar (minha )?(compra|pedido)|golpe|fraude|me roubaram|me enganaram|raiva|pessimo|péssimo)\b/i;
 
 const seen = new Set();
 const MAX_SEEN = 5000;
@@ -309,6 +313,47 @@ function emailSkipReason(payload) {
   return null;
 }
 
+// Time que recebe as conversas escaladas pelo bot. Cacheado após
+// syncAgentBot (roda no boot e a cada 10min).
+let humanTeamId = null;
+
+async function ensureHumanTeam() {
+  try {
+    const teams = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/teams`);
+    const list = Array.isArray(teams) ? teams : (teams.payload || []);
+    let team = list.find(t => /humano|atendimento/i.test(t.name || ''));
+    if (!team) {
+      const created = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/teams`, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Atendimento Humano' }),
+      });
+      team = created;
+      log(`team "Atendimento Humano" criado (id ${team.id})`);
+    }
+    humanTeamId = team.id || null;
+  } catch (e) {
+    log(`ensureHumanTeam: ${e.message}`);
+  }
+}
+
+// Atribui a conversa ao time humano (e tira do bot: status open já basta —
+// o agent bot só responde message_created de incoming).
+async function assignToHuman(displayId) {
+  if (!humanTeamId) await ensureHumanTeam();
+  if (!humanTeamId) { log(`conv ${displayId}: sem team p/ escalar`); return; }
+  try {
+    await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/assignments`, {
+      method: 'POST',
+      body: JSON.stringify({ team_id: humanTeamId }),
+    });
+    log(`conv ${displayId}: escalada p/ time humano (${humanTeamId})`);
+  } catch (e) {
+    log(`conv ${displayId}: assign falhou: ${e.message}`);
+  }
+}
+
+const HUMAN_REPLY = 'Claro! Vou te transferir para um de nossos atendentes humanos agora mesmo. 🙂 Já estou avisando a equipe — em instantes alguém continua seu atendimento por aqui.';
+
 async function handleIncoming(payload) {
   const conv = payload.conversation || {};
   const displayId = conv.id; // webhook_data usa display_id como id
@@ -327,6 +372,25 @@ async function handleIncoming(payload) {
   // Se a última mensagem já é do atendente/bot, não duplica resposta
   const last = chat[chat.length - 1];
   if (last.role === 'assistant') { log(`conv ${displayId}: última msg já é resposta, skip`); return; }
+
+  // Escalação humana: pedido explícito, reclamação ou assunto sensível —
+  // o bot se despede e a conversa vai pro time "Atendimento Humano".
+  if (HUMAN_INTENT.test(last.content || '')) {
+    log(`conv ${displayId}: intenção humana detectada -> escala`);
+    await postReplyWithImages(displayId, HUMAN_REPLY, []).catch(async () => {
+      await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
+        body: JSON.stringify({ content: HUMAN_REPLY }),
+      });
+    });
+    await assignToHuman(displayId);
+    await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
+      method: 'POST',
+      body: JSON.stringify({ status: 'open' }),
+    }).catch(() => {});
+    return;
+  }
 
   // Acende o "digitando..." no widget enquanto processa (busca no
   // catálogo + LLM + cards) — o cliente vê que o bot está trabalhando.
@@ -406,6 +470,7 @@ async function handleIncoming(payload) {
 // novos passam a ser atendidos pelo bot automaticamente.
 async function syncAgentBot() {
   try {
+    await ensureHumanTeam();
     const bots = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/agent_bots`);
     const bot = (Array.isArray(bots) ? bots : []).find(b => b.name === 'Ofertaço Radar') || bots[0];
     if (!bot) { log('sync: nenhum agent bot encontrado'); return; }

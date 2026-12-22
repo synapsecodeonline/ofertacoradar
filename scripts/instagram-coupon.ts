@@ -129,13 +129,41 @@ async function makeArt(c: Coupon, W: number, H: number): Promise<Buffer> {
   const base = await sharp(Buffer.from(svg)).png().toBuffer();
 
   const logoSize = Math.round(Math.min(W * 0.42, H * 0.20));
-  const logo = img
+  const logoRaw = img
     ? await sharp(img)
         .resize({ width: logoSize, height: logoSize, fit: "inside", background: { r: 0, g: 0, b: 0, alpha: 0 } })
         .png()
         .toBuffer()
     : null;
-  const logoMeta = logo ? await sharp(logo).metadata() : null;
+  const logoMeta = logoRaw ? await sharp(logoRaw).metadata() : null;
+
+  // Produto dentro de um "card" claro arredondado — fotos/logos com fundo
+  // branco ficam integradas em vez de parecerem uma caixa colada no fundo
+  // escuro (era o defeito visual do feed).
+  let logo: Buffer | null = null;
+  if (logoRaw && logoMeta) {
+    const pad = Math.round(logoSize * 0.1);
+    const tile = logoSize + pad * 2;
+    const tileSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${tile}" height="${tile}">
+      <defs>
+        <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fafafa"/>
+          <stop offset="1" stop-color="#ececee"/>
+        </linearGradient>
+      </defs>
+      <rect width="${tile}" height="${tile}" rx="${Math.round(tile * 0.16)}" fill="url(#tile)" stroke="#d4d4d8" stroke-width="4"/>
+    </svg>`;
+    const lw = logoMeta.width ?? logoSize;
+    const lh = logoMeta.height ?? logoSize;
+    logo = await sharp(Buffer.from(tileSvg))
+      .composite([{
+        input: logoRaw,
+        left: Math.round(pad + (logoSize - lw) / 2),
+        top: Math.round(pad + (logoSize - lh) / 2),
+      }])
+      .png()
+      .toBuffer();
+  }
 
   const offSize = c.off.length > 8 ? Math.round(W * 0.13) : Math.round(W * 0.18);
   const offSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Math.round(H * 0.13)}">
@@ -181,10 +209,11 @@ async function makeArt(c: Coupon, W: number, H: number): Promise<Buffer> {
           .toBuffer()
       : null;
 
+  const logoTileMeta = logo ? await sharp(logo).metadata() : null;
   const layers = [
     { input: base },
-    ...(logo && logoMeta
-      ? [{ input: logo, left: Math.round((W - (logoMeta.width ?? 0)) / 2), top: fs(0.28) }]
+    ...(logo && logoTileMeta
+      ? [{ input: logo, left: Math.round((W - (logoTileMeta.width ?? 0)) / 2), top: fs(0.26) }]
       : []),
     { input: offPng, left: 0, top: fs(0.50) },
     ...(titleSvg ? [{ input: titleSvg, left: 0, top: fs(0.615) }] : []),
