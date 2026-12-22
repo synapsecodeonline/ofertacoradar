@@ -106,6 +106,15 @@ services:
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - OPENROUTER_MODEL=${OPENROUTER_MODEL:-nvidia/nemotron-3-ultra-550b-a55b:free}
       - SITE_CARD_KEY=${CRON_SECRET:-}
+    labels:
+      # Webhooks do agent bot: rails chama https://chat.ofertacoradar.com.br
+      # /bot-hook/hook — Traefik desvia pro bot:3000 (PathPrefix vence o
+      # router catch-all do chatwoot por ser mais especifico).
+      - traefik.enable=true
+      - traefik.http.routers.chatwoot-bot.rule=Host(`chat.ofertacoradar.com.br`) && PathPrefix(`/bot-hook`)
+      - traefik.http.routers.chatwoot-bot.entrypoints=websecure
+      - traefik.http.routers.chatwoot-bot.tls.certresolver=letsencrypt
+      - traefik.http.services.chatwoot-bot.loadbalancer.server.port=3000
     depends_on:
       - rails
 
