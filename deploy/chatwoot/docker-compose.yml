@@ -67,6 +67,15 @@ services:
       - "3000:3000"
     expose:
       - "3000"
+    labels:
+      # Roteamento via Traefik (chat.ofertacoradar.com.br -> rails:3000).
+      # Sem estes labels o compose recria o container sem router e o
+      # dominio cai no 404 do Traefik. O tunnel cloudflared e legado.
+      - traefik.enable=true
+      - traefik.http.routers.chatwoot.rule=Host(`chat.ofertacoradar.com.br`)
+      - traefik.http.routers.chatwoot.entrypoints=websecure
+      - traefik.http.routers.chatwoot.tls.certresolver=letsencrypt
+      - traefik.http.services.chatwoot.loadbalancer.server.port=3000
 
   sidekiq:
     <<: *chatwoot-base
