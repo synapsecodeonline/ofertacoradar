@@ -30,7 +30,16 @@ services:
       - traefik.http.routers.oferta-radar.rule=Host(`ofertacoradar.com.br`) || Host(`www.ofertacoradar.com.br`)
       - traefik.http.routers.oferta-radar.entrypoints=websecure
       - traefik.http.routers.oferta-radar.tls.certresolver=letsencrypt
+      - traefik.http.routers.oferta-radar.service=oferta
       - traefik.http.services.oferta.loadbalancer.server.port=3000
+      # Webhook da Meta (DM Instagram) chega em chat.ofertacoradar.com.br
+      # /webhooks/instagram — desvia do rails p/ o bridge no Next.js.
+      # Regra mais longa = prioridade maior no Traefik.
+      - traefik.http.routers.ig-hook.rule=Host(`chat.ofertacoradar.com.br`) && PathPrefix(`/webhooks/instagram`)
+      - traefik.http.routers.ig-hook.entrypoints=websecure
+      - traefik.http.routers.ig-hook.tls.certresolver=letsencrypt
+      - traefik.http.routers.ig-hook.service=ig-hook
+      - traefik.http.services.ig-hook.loadbalancer.server.port=3000
 
 networks:
   apps:
