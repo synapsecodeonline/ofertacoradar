@@ -456,7 +456,7 @@ prisma/schema.prisma
 - [x] Páginas `/categoria/[slug]` indexáveis (SEO)
 - [x] Google Shopping feed — `/feed/google.xml` no Merchant Center; `image_link` via proxy `/api/img` + títulos limpos de texto promocional (nov/2026). Acompanhar reprocessamento e desaprovações por item
 - [ ] Usar `/api/card/[id]` como `og:image` por produto
-- [ ] Postagem automática no Instagram via API Meta (aguarda app review)
+- [x] Postagem automática no Instagram via API Meta — `scripts/instagram-coupon.ts` publica feed+story+reel de cupom (`--post`); token System User em `.env.local` (22/12/2026)
 - [ ] Amazon: scrape local roda em cron da máquina; migrar para API (PA-API/SerpApi) ou cortar quando a conta estiver ociosa
 
 > Pendências detalhadas e priorizadas em [`PENDENCIAS.md`](./PENDENCIAS.md).

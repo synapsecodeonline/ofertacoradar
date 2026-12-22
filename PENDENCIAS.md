@@ -20,9 +20,11 @@
       anunciantes. Depois: configurar `AWIN_FEEDS` + `AWIN_AFFID` no `.env`.
 - [ ] **Meta Pixel** — `NEXT_PUBLIC_META_PIXEL_ID` está vazio; criar pixel no
       Meta Events Manager e preencher para ads no Facebook/Instagram.
-- [ ] **Conta Meta/Instagram API** — app review para
-      `instagram_content_publish` permitiria postar o kit sozinho
-      (hoje o fluxo é email → postar manual).
+- [x] **Conta Meta/Instagram API** — token System User + app ID obtidos
+      (22/12/2026); `instagram_content_publish` funcionando.
+      `scripts/instagram-coupon.ts` já publica feed/story/reel de cupom.
+      Pendente: integrar ao kit diário (postar o reel-*.mp4 gerado por
+      `daily-kit.ts` automaticamente) e agendar cupons no cron.
 - [ ] **Amazon PA-API** — aguarda conta de associado atingir 10 vendas/30 dias
       (`AMZ_API_KEY`/`AMZ_API_SECRET`). Até lá `amz:` é alimentado por scrape
       Docker (`deploy/amazon/`, cron 7h via `amz-cron.sh` — precisa PC ligado
