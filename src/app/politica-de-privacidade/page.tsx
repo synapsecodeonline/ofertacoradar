@@ -56,6 +56,13 @@ export default function PoliticaPrivacidadePage() {
               <strong>Dados de conta admin</strong>: e-mail e credenciais de
               acesso ao painel, armazenados com senha criptografada.
             </li>
+            <li>
+              <strong>Mensagens de atendimento</strong>: quando você fala
+              conosco pelos canais de chat do site, pelo Messenger do
+              Facebook, Instagram Direct ou WhatsApp, recebemos seu nome de
+              perfil, identificador da plataforma e o conteúdo das mensagens
+              para responder e registrar o atendimento.
+            </li>
           </ul>
         </section>
 
@@ -69,6 +76,22 @@ export default function PoliticaPrivacidadePage() {
             <li>Melhorar produtos, categorias e experiência de navegação</li>
             <li>Cumprir obrigações legais</li>
           </ul>
+        </section>
+
+        <section>
+          <h2 className="mb-1.5 text-base font-bold text-zinc-800 dark:text-zinc-100">
+            Canais de atendimento (chat, Messenger, Instagram e WhatsApp)
+          </h2>
+          <p>
+            As conversas de atendimento são processadas pelo Chatwoot, nossa
+            plataforma de atendimento, que pode registrar nome de perfil,
+            identificador da conta nas plataformas (Facebook, Instagram ou
+            WhatsApp) e o conteúdo das mensagens trocadas. Usamos esses dados
+            apenas para responder às suas solicitações e melhorar o
+            atendimento — nunca para veicular anúncios nem compartilhamos com
+            terceiros para marketing. Você pode pedir a exclusão do seu
+            histórico de conversas pelos canais de contato.
+          </p>
         </section>
 
         <section>
