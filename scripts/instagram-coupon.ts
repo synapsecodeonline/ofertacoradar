@@ -12,7 +12,7 @@
 // (default 17841473417913324 = @ofertacoradar)
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import sharp from "sharp";
@@ -46,10 +46,73 @@ interface Coupon {
   title?: string;
   price?: number | null;
   oldPrice?: number | null;
+  pid?: number; // id do produto — p/ dedup do --pick
+}
+
+// Dedup do modo automatico: ids ja postados ficam em logs/.ig-post-seen
+// (um por linha, cap SEEN_CAP) — o cron nao repete oferta tao cedo.
+const SEEN_FILE = join(process.cwd(), "logs", ".ig-post-seen");
+const SEEN_CAP = 120;
+
+function readSeen(): Set<number> {
+  try {
+    return new Set(
+      readFileSync(SEEN_FILE, "utf8")
+        .split("\n")
+        .map((s) => Number(s.trim()))
+        .filter((n) => n > 0),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function markSeen(id: number) {
+  try {
+    mkdirSync(join(process.cwd(), "logs"), { recursive: true });
+    const lines = readFileSync(SEEN_FILE, "utf8").split("\n").filter(Boolean);
+    lines.push(String(id));
+    writeFileSync(SEEN_FILE, lines.slice(-SEEN_CAP).join("\n") + "\n");
+  } catch {
+    /* dedup e best-effort */
+  }
+}
+
+// Escolhe o produto do post automatico: cupons primeiro, maior desconto,
+// nunca um id dos ultimos ~120 posts.
+async function pickProduct() {
+  const seen = readSeen();
+  const candidates = await prisma.product.findMany({
+    where: {
+      isRx: false,
+      imageUrl: { not: null },
+      price: { gt: 0 },
+      OR: [{ couponCode: { not: null } }, { discountPct: { gte: 10 } }],
+    },
+    select: { id: true, discountPct: true, couponCode: true },
+    orderBy: { discountPct: "desc" },
+    take: 500,
+  });
+  const fresh = candidates.filter((c) => !seen.has(c.id));
+  if (!fresh.length) throw new Error("--pick: nenhum produto novo elegivel");
+  fresh.sort(
+    (a, b) =>
+      Number(!!b.couponCode) - Number(!!a.couponCode) ||
+      (b.discountPct ?? 0) - (a.discountPct ?? 0),
+  );
+  const pool = fresh.slice(0, 60);
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 async function loadCoupon(): Promise<Coupon> {
-  const id = arg("id");
+  let id = arg("id");
+  if (!id && has("pick")) {
+    const picked = await pickProduct();
+    id = String(picked.id);
+    console.log(
+      `pick: produto ${id} (${picked.couponCode ?? "sem cupom"}, ${picked.discountPct ?? 0}% OFF)`,
+    );
+  }
   if (id) {
     const p = await prisma.product.findUnique({ where: { id: Number(id) } });
     if (!p) throw new Error(`produto ${id} nao encontrado`);
@@ -72,6 +135,7 @@ async function loadCoupon(): Promise<Coupon> {
       title: p.title,
       price: p.price,
       oldPrice: p.oldPrice,
+      pid: p.id,
     };
   }
   const code = arg("code");
@@ -353,6 +417,7 @@ async function main() {
   }
   if (!TOKEN) throw new Error("META_IG_ACCESS_TOKEN ausente");
   await postAll(c, files);
+  if (c.pid) markSeen(c.pid);
 }
 
 main()
