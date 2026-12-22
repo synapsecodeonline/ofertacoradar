@@ -43,6 +43,9 @@ interface Coupon {
   until: string;
   slug: string;
   link: string;
+  title?: string;
+  price?: number | null;
+  oldPrice?: number | null;
 }
 
 async function loadCoupon(): Promise<Coupon> {
@@ -66,6 +69,9 @@ async function loadCoupon(): Promise<Coupon> {
       until,
       slug: arg("slug") || `cupom-${p.id}`,
       link: `${SITE}/ir/${p.id}?src=ig`,
+      title: p.title,
+      price: p.price,
+      oldPrice: p.oldPrice,
     };
   }
   const code = arg("code");
@@ -78,6 +84,9 @@ async function loadCoupon(): Promise<Coupon> {
     until: arg("until"),
     slug: arg("slug") || `cupom-${code.toLowerCase()}`,
     link: SITE,
+    price: Number(arg("price")) || null,
+    oldPrice: Number(arg("oldprice")) || null,
+    title: arg("title"),
   };
 }
 
@@ -135,16 +144,42 @@ async function makeArt(c: Coupon, W: number, H: number): Promise<Buffer> {
   </svg>`;
   const offPng = await sharp(Buffer.from(offSvg)).png().toBuffer();
 
-  const codeW = Math.min(W * 0.82, Math.max(W * 0.6, c.code.length * W * 0.045 + W * 0.12));
+  const brl = (n: number) =>
+    n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+  // Com cupom: caixa com o codigo. Sem cupom (produto): caixa com preco.
+  const isCoupon = !!c.code;
+  const boxText = isCoupon ? c.code : c.price != null ? brl(c.price) : "OFERTA";
+  const codeW = Math.min(W * 0.86, Math.max(W * 0.6, boxText.length * W * 0.05 + W * 0.14));
   const x0 = (W - codeW) / 2;
-  const boxH = Math.round(H * 0.11);
+  const boxH = Math.round(H * (isCoupon ? 0.11 : 0.15));
+  const inner = isCoupon
+    ? `<text x="${W / 2}" y="${Math.round(boxH * 0.62)}" text-anchor="middle" font-family="Courier New, monospace"
+          font-size="${Math.round(W * 0.072)}" font-weight="bold" fill="#fef3c7" letter-spacing="6">${esc(c.code)}</text>`
+    : `<text x="${W / 2}" y="${Math.round(boxH * 0.52)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif"
+          font-size="${Math.round(W * 0.085)}" font-weight="900" fill="#fef3c7">${esc(boxText)}</text>` +
+      (c.oldPrice && c.oldPrice > (c.price ?? 0)
+        ? `<text x="${W / 2}" y="${Math.round(boxH * 0.82)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif"
+          font-size="${Math.round(W * 0.032)}" font-weight="600" fill="#a1a1aa" text-decoration="line-through">de ${esc(brl(c.oldPrice))}</text>`
+        : "");
   const boxSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${boxH}">
-    <rect x="${x0}" y="${Math.round(boxH * 0.12)}" width="${codeW}" height="${Math.round(boxH * 0.72)}" rx="24" fill="none"
+    <rect x="${x0}" y="${Math.round(boxH * 0.12)}" width="${codeW}" height="${Math.round(boxH * 0.76)}" rx="24" fill="none"
           stroke="#fbbf24" stroke-width="6" stroke-dasharray="18 14"/>
-    <text x="${W / 2}" y="${Math.round(boxH * 0.58)}" text-anchor="middle" font-family="Courier New, monospace"
-          font-size="${Math.round(W * 0.075)}" font-weight="bold" fill="#fef3c7" letter-spacing="6">${esc(c.code)}</text>
+    ${inner}
   </svg>`;
   const boxPng = await sharp(Buffer.from(boxSvg)).png().toBuffer();
+
+  // Produtos: nome do item pequeno acima da caixa de preco
+  const titleSvg =
+    !isCoupon && c.title
+      ? await sharp(
+          Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="120">
+    <text x="${W / 2}" y="70" text-anchor="middle" font-family="Arial, Helvetica, sans-serif"
+          font-size="30" font-weight="700" fill="#e4e4e7">${esc(c.title.slice(0, 52))}${c.title.length > 52 ? "…" : ""}</text>
+  </svg>`),
+        )
+          .png()
+          .toBuffer()
+      : null;
 
   const layers = [
     { input: base },
@@ -152,7 +187,8 @@ async function makeArt(c: Coupon, W: number, H: number): Promise<Buffer> {
       ? [{ input: logo, left: Math.round((W - (logoMeta.width ?? 0)) / 2), top: fs(0.28) }]
       : []),
     { input: offPng, left: 0, top: fs(0.50) },
-    { input: boxPng, left: 0, top: fs(0.64) },
+    ...(titleSvg ? [{ input: titleSvg, left: 0, top: fs(0.615) }] : []),
+    { input: boxPng, left: 0, top: isCoupon ? fs(0.64) : fs(0.685) },
   ];
   return sharp({ create: { width: W, height: H, channels: 4, background: "#09090b" } })
     .composite(layers)
@@ -220,12 +256,19 @@ async function igPublish(creationId: string): Promise<string> {
 
 async function postAll(c: Coupon, files: { feed: string; story: string; reel: string }) {
   const base = `${SITE}/api/media/`;
+  const brl = (n: number) =>
+    n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 });
   const caption =
     arg("caption") ||
-    `🎟️ CUPOM ${c.code} — ${c.off} ${c.store ? `na ${c.store}` : ""}!\n\n` +
-      `${c.until ? `⏰ Válido até ${c.until}.\n` : ""}\n` +
-      `👉 Link na bio ou no story — ofertacoradar.com.br\n\n` +
-      `#ofertas #achadinhos #cupom #promocao #ofertacaoradar`;
+    (c.code
+      ? `🎟️ CUPOM ${c.code} — ${c.off} ${c.store ? `na ${c.store}` : ""}!\n\n` +
+        `${c.until ? `⏰ Válido até ${c.until}.\n` : ""}\n` +
+        `👉 Link na bio ou no story — ofertacoradar.com.br\n\n` +
+        `#ofertas #achadinhos #cupom #promocao #ofertacaoradar`
+      : `🔥 ${c.title ?? "Oferta"} — ${c.off}${c.price != null ? ` por ${brl(c.price)}` : ""}!\n` +
+        `${c.oldPrice && c.oldPrice > (c.price ?? 0) ? `~~${brl(c.oldPrice)}~~ → ${brl(c.price ?? 0)}\n` : ""}\n` +
+        `👉 Link na bio ou no story — ofertacoradar.com.br\n\n` +
+        `#ofertas #achadinhos #promocao #desconto #ofertacaoradar`);
 
   // Feed (foto 4:5)
   const feedC = await igCreate({ image_url: base + files.feed, caption });
