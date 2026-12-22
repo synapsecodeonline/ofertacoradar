@@ -228,6 +228,25 @@ async function igPublish(creationId: string): Promise<string> {
 function logPost(entry: Record<string, unknown>) {
   mkdirSync(LOGS_DIR, { recursive: true });
   appendFileSync(POSTS_FILE, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n");
+  void saveState("ig-posts", entry);
+}
+
+// Persiste no ScriptState p/ o admin ler via Prisma (logs/*.jsonl
+// ficam so no host da VPS — o container do site nao os monta).
+async function saveState(key: string, entry: Record<string, unknown>, cap = 600) {
+  try {
+    const row = await prisma.scriptState.findUnique({ where: { key } });
+    const list = Array.isArray(row?.value) ? [...(row!.value as unknown[])] : [];
+    list.push(entry);
+    const value = list.slice(-cap);
+    await prisma.scriptState.upsert({
+      where: { key },
+      create: { key, value: value as object },
+      update: { value: value as object },
+    });
+  } catch (e) {
+    console.log(`saveState ${key}: ${String(e).slice(0, 120)}`);
+  }
 }
 
 // ---------- fluxo principal ----------
@@ -335,7 +354,7 @@ async function collectInsights() {
   const cutoff = Date.now() - 20 * 3600e3; // so posts com >20h (metricas estabilizam)
   let n = 0;
   for (const l of lines) {
-    let e: { ts: string; igMediaId?: string; media?: string; productId?: number };
+    let e: { ts: string; igMediaId?: string; media?: string; productId?: number; title?: string };
     try { e = JSON.parse(l); } catch { continue; }
     if (!e.igMediaId || done.has(e.igMediaId)) continue;
     if (new Date(e.ts).getTime() > cutoff) continue;
@@ -351,10 +370,16 @@ async function collectInsights() {
           m.values?.[0]?.value ?? null,
         ]),
       );
-      appendFileSync(
-        INSIGHTS_FILE,
-        JSON.stringify({ ts: new Date().toISOString(), igMediaId: e.igMediaId, media: e.media, productId: e.productId, metrics }) + "\n",
-      );
+      const rec = {
+        ts: new Date().toISOString(),
+        igMediaId: e.igMediaId,
+        media: e.media,
+        productId: e.productId,
+        title: e.title,
+        metrics,
+      };
+      appendFileSync(INSIGHTS_FILE, JSON.stringify(rec) + "\n");
+      await saveState("ig-insights", rec);
       n++;
       console.log(`insights ${e.media} ${e.igMediaId}: reach=${metrics.reach} likes=${metrics.likes} shares=${metrics.shares} saves=${metrics.saved}`);
     } catch (err) {
