@@ -73,14 +73,25 @@ export async function GET(request: Request) {
       // ("Celular Samsung..." ok; "...compatível no celular" nao —
       // acessorio nao pode se misturar com resultado real). Relacionado
       // vai em `suggestions`, nunca em `products`.
+      // Match por PALAVRA inteira (plural opcional): "game" nao pode
+      // casar dentro de "Gamer" nem "video" dentro de "Videogame" —
+      // era o que fazia "tem video game?" retornar headset gamer
+      // como se fosse o produto pedido.
+      const wordRe = (term: string) =>
+        new RegExp(`(^|[^a-z0-9])${term}s?([^a-z0-9]|$)`);
       const scored = products.map((p) => {
         const t = foldTerm(p.title ?? "");
-        const hits = qTerms.filter((term) => t.includes(term)).length;
-        const head = qTerms.some((term) => t.startsWith(term)) ? 1 : 0;
-        const positions = qTerms.map((term) => t.indexOf(term)).filter((i) => i >= 0);
-        const earliest = positions.length ? Math.min(...positions) : 9999;
+        const res = qTerms.map((term) => wordRe(term));
+        const hits = res.filter((re) => re.test(t)).length;
+        const head = res.some((re) => re.test(t.slice(0, 60)));
+        const earliest = Math.min(
+          ...res.map((re) => {
+            const m = t.match(re);
+            return m ? m.index! + m[1].length : 9999;
+          }),
+        );
         const strong = hits === qTerms.length && earliest <= 45;
-        return { p, score: hits * 10 + head * 5, strong };
+        return { p, score: hits * 10 + (head ? 5 : 0), strong };
       });
       scored.sort(
         (a, b) =>
