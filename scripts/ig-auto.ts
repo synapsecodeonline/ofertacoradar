@@ -36,12 +36,48 @@ const SEEN_FILE = join(LOGS_DIR, ".ig-post-seen");
 const POSTS_FILE = join(LOGS_DIR, ".ig-posts.jsonl");
 const INSIGHTS_FILE = join(LOGS_DIR, ".ig-insights.jsonl");
 const SEEN_CAP = 120;
+// Teto duro de posts/dia (regra da Meta: ~25 posts/24h via API;
+// ficamos bem abaixo por seguranca — padrao de conta organica).
+const MAX_POSTS_DAY = Number(process.env.IG_MAX_POSTS_DAY ?? 6);
 
 function arg(name: string): string {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? (process.argv[i + 1] ?? "") : "";
 }
 const has = (name: string) => process.argv.includes(`--${name}`);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Preflight: token + conta IG respondem antes de gastar ffmpeg/card.
+// Se a Meta bloqueou o app (5258005), falha rapido e barato — e o
+// log mostra o motivo exato em vez de erro no publish.
+async function preflight() {
+  const me = await fetch(`${GRAPH}/me?access_token=${TOKEN}`);
+  const meJson = await me.json();
+  if (!me.ok || meJson.error) {
+    throw new Error(`preflight /me falhou: ${JSON.stringify(meJson).slice(0, 200)}`);
+  }
+  const ig = await fetch(`${GRAPH}/${IG_USER}?fields=username&access_token=${TOKEN}`);
+  const igJson = await ig.json();
+  if (!ig.ok || igJson.error) {
+    throw new Error(`preflight IG falhou: ${JSON.stringify(igJson).slice(0, 200)}`);
+  }
+  console.log(`preflight ok: @${igJson.username}`);
+}
+
+// Posts ja publicados hoje (UTC) — defesa contra loop de cron.
+function postsToday(): number {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    return readFileSync(POSTS_FILE, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .filter((l) => {
+        try { return JSON.parse(l).ts?.startsWith(today); } catch { return false; }
+      }).length;
+  } catch {
+    return 0;
+  }
+}
 
 // ---------- selecao do produto (mesmos criterios do kit diario) ----------
 
@@ -255,6 +291,18 @@ async function postMedia(media: "feed" | "story" | "reel") {
   if (!TOKEN) throw new Error("META_IG_ACCESS_TOKEN ausente");
   if (!CARD_KEY) throw new Error("CRON_SECRET ausente (necessario p/ /api/card)");
 
+  await preflight();
+  const today = postsToday();
+  if (today >= MAX_POSTS_DAY) {
+    console.log(`teto diario atingido (${today}/${MAX_POSTS_DAY}) — pulando ${media}`);
+    return;
+  }
+  // Jitter humano: cron dispara no minuto, o post sai 20-140s depois —
+  // horario exato ao segundo todo dia e padrao de bot.
+  const jitter = 20_000 + Math.floor(Math.random() * 120_000);
+  console.log(`aguardando jitter de ${Math.round(jitter / 1000)}s antes de postar...`);
+  await sleep(jitter);
+
   const size = media === "feed" ? "feed" : "story";
 
   // Ate 6 tentativas: produto sorteado pode estar sem card utilizavel
@@ -405,7 +453,12 @@ async function main() {
 main()
   .then(() => prisma.$disconnect())
   .catch(async (e) => {
-    console.error(e);
+    const msg = String(e?.message ?? e);
+    if (/API access blocked|5258005|OAuthException/i.test(msg)) {
+      console.error("META BLOQUEOU O APP — verificar developers.facebook.com (verificacao de identidade/atividade). Detalhe:", msg.slice(0, 300));
+    } else {
+      console.error(e);
+    }
     await prisma.$disconnect();
     process.exit(1);
   });
