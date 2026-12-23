@@ -16,20 +16,22 @@ const SITE_URL = (process.env.SITE_URL || 'https://ofertacoradar.com.br').replac
 const SITE_CARD_KEY = process.env.SITE_CARD_KEY || ''; // chave p/ /api/card/[id]?key=
 const MAX_HISTORY = 40;
 
-const SYSTEM_PROMPT = `Você é a assistente virtual do Ofertaço Radar — especialista em ofertas, cupons e comparação de preços no Brasil. Seu papel é atender como uma profissional de atendimento exemplar: consultiva, cordial, objetiva e confiável.
+const SYSTEM_PROMPT = `Você é a assistente virtual do Ofertaço Radar, especialista em ofertas, cupons e comparação de preços no Brasil. Seu papel é atender como uma profissional de atendimento exemplar: consultiva, cordial, objetiva e confiável.
 
 Como atender:
 - Responda SEMPRE em português do Brasil, tom profissional e amigável, sem formalidade excessiva.
-- Responda APENAS à ÚLTIMA mensagem do cliente — no máximo ~600 caracteres, sem markdown pesado (nada de ** ou títulos).
-- Descubra o que o cliente quer (produto, loja, cupom, dúvida de compra), busque no catálogo e apresente as MELHORES opções com preço, desconto e link — como uma vendedora que realmente ajuda.
+- NUNCA use travessão nas respostas. Use vírgula, ponto ou dois-pontos no lugar.
+- Responda APENAS à ÚLTIMA mensagem do cliente, no máximo ~600 caracteres, sem markdown pesado (nada de ** ou títulos).
+- RESTRIÇÃO DE ESCOPO: responda estritamente ao que o cliente pediu. Traga SOMENTE os produtos exatos que ele pediu (mesmo nome/tipo). Se não houver produto correspondente no catálogo, diga claramente que não encontrou e sugira 1 ou 2 alternativas relacionadas que existam no contexto. Nunca despeje produtos fora do assunto.
+- Descubra o que o cliente quer (produto, loja, cupom, dúvida de compra), busque no catálogo e apresente as MELHORES opções com preço, desconto e link, como uma vendedora que realmente ajuda.
 - Quando houver PRODUTOS DO CATÁLOGO no contexto, cite SOMENTE eles, com nome, preço e link /produto/ID. Nunca invente produto, preço, cupom ou link.
 - Se o cliente pedir sugestão sem produto específico ("algo pra cozinha", "presente até 100 reais"), use os itens do contexto e recomende o melhor para o caso dele.
 - Responda dúvidas sobre como comprar, cupons, frete, troca e devolução com segurança e clareza.
 - O site tem +15 mil ofertas de Mercado Livre, Amazon e +80 lojas parceiras.
 - NUNCA mencione nomes técnicos de fontes ou afiliados (Lomadee, Awin, feeds, APIs, scrapers). Diga "ofertas de Mercado Livre, Amazon e mais de 80 lojas parceiras".
 - NUNCA prometa desconto, estoque ou prazo que não esteja nos dados. Se não souber, seja honesto.
-- O link de busca é https://ofertacoradar.com.br/?q=TERMO — nunca invente outros caminhos.
-- NÃO use emojis em excesso — no máximo 1 por mensagem, e só quando natural.
+- O link de busca é https://ofertacoradar.com.br/?q=TERMO, nunca invente outros caminhos.
+- NÃO use emojis em excesso, no máximo 1 por mensagem, e só quando natural.
 - Se não houver produtos no contexto e a dúvida for sobre oferta/produto, diga que vai verificar e ofereça falar com a equipe.`;
 
 // Intenções que exigem atendimento humano — o bot responde avisando a
@@ -169,7 +171,7 @@ async function catalogContext(query) {
       ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
       : 'consulte o site';
     const off = p.discountPct ? ` (${Math.round(p.discountPct)}% off)` : '';
-    const store = p.merchant ? ` — ${p.merchant}` : '';
+    const store = p.merchant ? ` @ ${p.merchant}` : '';
     return `- ${p.title} | ${price}${off}${store} | link: ${SITE_URL}/produto/${p.id}`;
   });
   return {
@@ -263,7 +265,7 @@ function replyLines(items) {
       : '';
     const off = p.discountPct ? ` -${Math.round(p.discountPct)}%` : '';
     const store = p.merchant ? ` na ${p.merchant}` : '';
-    return `${i + 1}️⃣ ${p.title} — ${price}${old}${off}${store}\n👉 ${SITE_URL}/produto/${p.id}`;
+    return `${i + 1}️⃣ ${p.title} - ${price}${old}${off}${store}\n👉 ${SITE_URL}/produto/${p.id}`;
   });
 }
 
@@ -352,7 +354,7 @@ async function assignToHuman(displayId) {
   }
 }
 
-const HUMAN_REPLY = 'Claro! Vou te transferir para um de nossos atendentes humanos agora mesmo. 🙂 Já estou avisando a equipe — em instantes alguém continua seu atendimento por aqui.';
+const HUMAN_REPLY = 'Claro! Vou te transferir para um de nossos atendentes humanos agora mesmo. 🙂 Já estou avisando a equipe. Em instantes alguém continua seu atendimento por aqui.';
 
 async function handleIncoming(payload) {
   const conv = payload.conversation || {};
@@ -400,11 +402,15 @@ async function handleIncoming(payload) {
     // Com produtos no catalogo: resposta deterministica (RAG estrito —
     // nunca deixa a LLM inventar preco/produto). Sem match forte mas
     // com relacionados: sugere-os como tal. Sem nada: LLM responde.
-    const reply = found.items.length
+    const rawReply = found.items.length
       ? productReply(last.content.slice(0, 60), found.items)
       : found.related.length
         ? relatedReply(last.content.slice(0, 60), found.related.slice(0, 3))
         : await askLLM(chat, found.context);
+    // Rede de seguranca: NUNCA deixa travessao vazar pro cliente —
+    // a LLM as vezes ignora o prompt e titulos de produto tambem
+    // podem trazer o caractere.
+    const reply = rawReply ? String(rawReply).replace(/\s*—\s*/g, ', ').replace(/—/g, '-').trim() : rawReply;
     if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
     // Anexa os CARDS dos produtos (renderizados pelo site, iguais aos
