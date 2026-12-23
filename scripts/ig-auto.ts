@@ -261,10 +261,10 @@ async function igPublish(creationId: string): Promise<string> {
   return d.id;
 }
 
-function logPost(entry: Record<string, unknown>) {
+async function logPost(entry: Record<string, unknown>) {
   mkdirSync(LOGS_DIR, { recursive: true });
   appendFileSync(POSTS_FILE, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n");
-  void saveState("ig-posts", entry);
+  await saveState("ig-posts", entry);
 }
 
 // Persiste no ScriptState p/ o admin ler via Prisma (logs/*.jsonl
@@ -353,7 +353,7 @@ async function postMedia(media: "feed" | "story" | "reel") {
       await igWaitReady(c, 40);
       const pub = await igPublish(c);
       console.log("reel publicado:", pub);
-      logPost({ media, productId: p.id, igMediaId: pub, title, price: p.price });
+      await logPost({ media, productId: p.id, igMediaId: pub, title, price: p.price });
       markSeen(p.id);
       return;
     }
@@ -373,14 +373,14 @@ async function postMedia(media: "feed" | "story" | "reel") {
       await igWaitReady(c);
       const pub = await igPublish(c);
       console.log("feed publicado:", pub);
-      logPost({ media, productId: p.id, igMediaId: pub, title, price: p.price });
+      await logPost({ media, productId: p.id, igMediaId: pub, title, price: p.price });
     } else {
       const c = await igCreate({ image_url: publicUrl, media_type: "STORIES" });
       console.log("story container:", c);
       await igWaitReady(c);
       const pub = await igPublish(c);
       console.log("story publicado:", pub);
-      logPost({ media, productId: p.id, igMediaId: pub, title, price: p.price });
+      await logPost({ media, productId: p.id, igMediaId: pub, title, price: p.price });
     }
     markSeen(p.id);
     return;
