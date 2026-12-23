@@ -46,5 +46,13 @@ export function searchTerms(q: string): string[] {
     out.push(t);
     if (out.length >= 6) break;
   }
+  // "video game"/"video games" -> fica so "game": o "video" e
+  // redundante e quase nenhum titulo tem as duas palavras juntas
+  // (AND derrubaria jogos reais que se chamam so "PlayStation 5").
+  for (let i = out.length - 1; i > 0; i--) {
+    if ((out[i] === "game" || out[i] === "games") && out[i - 1] === "video") {
+      out.splice(i - 1, 1);
+    }
+  }
   return out;
 }

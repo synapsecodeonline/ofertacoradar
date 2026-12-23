@@ -33,9 +33,20 @@ export async function GET(request: Request) {
         active: true,
         isRx: false,
         imageUrl: { not: null },
-        AND: qTerms.map((t) => ({
-          searchText: { contains: t, mode: "insensitive" as const },
-        })),
+        // Recall: todos os termos no searchText OU o termo bater na
+        // categoria (titulo de jogo raramente contem "game" — a
+        // categoria "games" e o que liga a intencao do usuario).
+        // A precisao final fica na pontuacao abaixo.
+        OR: [
+          {
+            AND: qTerms.map((t) => ({
+              searchText: { contains: t, mode: "insensitive" as const },
+            })),
+          },
+          ...qTerms.map((t) => ({
+            category: { contains: t, mode: "insensitive" as const },
+          })),
+        ],
       },
       select: {
         id: true,
@@ -45,6 +56,7 @@ export async function GET(request: Request) {
         imageUrl: true,
         merchant: true,
         discountPct: true,
+        category: true,
       },
       orderBy: { discountPct: { sort: "desc", nulls: "last" } },
       take: 24,
@@ -79,15 +91,25 @@ export async function GET(request: Request) {
       // como se fosse o produto pedido.
       const wordRe = (term: string) =>
         new RegExp(`(^|[^a-z0-9])${term}s?([^a-z0-9]|$)`);
+      // Termos que a CATEGORIA satisfaz — "game"/"jogo"/"console"
+      // numa categoria "games" valem como match mesmo que o titulo
+      // nao repita a palavra (ex.: "Death Stranding - PlayStation 4").
+      const CATEGORY_TERMS: Record<string, string[]> = {
+        games: ["game", "games", "jogo", "jogos", "videogame", "console", "playstation", "xbox", "nintendo"],
+      };
       const scored = products.map((p) => {
         const t = foldTerm(p.title ?? "");
-        const res = qTerms.map((term) => wordRe(term));
-        const hits = res.filter((re) => re.test(t)).length;
-        const head = res.some((re) => re.test(t.slice(0, 60)));
+        const catTerms = CATEGORY_TERMS[foldTerm(p.category ?? "")] ?? [];
+        const catHit = (term: string) =>
+          catTerms.includes(term) || catTerms.includes(term.replace(/s$/, ""));
+        const res = qTerms.map((term) => ({ term, re: wordRe(term) }));
+        const hits = res.filter(({ term, re }) => re.test(t) || catHit(term)).length;
+        const head = res.some(({ term, re }) => re.test(t.slice(0, 60)) || catHit(term));
         const earliest = Math.min(
-          ...res.map((re) => {
+          ...res.map(({ term, re }) => {
             const m = t.match(re);
-            return m ? m.index! + m[1].length : 9999;
+            if (m) return m.index! + m[1].length;
+            return catHit(term) ? 0 : 9999;
           }),
         );
         const strong = hits === qTerms.length && earliest <= 45;
