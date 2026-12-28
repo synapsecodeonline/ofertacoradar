@@ -273,7 +273,10 @@ async function publishPhoto(photoUrl: string, title: string): Promise<string> {
 }
 
 async function publishStatus(publishId: string): Promise<Record<string, unknown>> {
-  const d = await ttApi(`/post/publish/status/fetch/?publish_id=${encodeURIComponent(publishId)}`);
+  // Status fetch e POST com JSON body — GET ?publish_id= retorna 404.
+  const d = await ttApi("/post/publish/status/fetch/", {
+    body: { publish_id: publishId },
+  });
   return (d.data as Record<string, unknown>) ?? {};
 }
 
