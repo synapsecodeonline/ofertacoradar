@@ -302,9 +302,8 @@ function makeReel(storyJpg: string, outMp4: string, seconds = 8) {
     "-loop", "1", "-i", storyJpg,
     ...(music && existsSync(music) ? ["-i", music] : []),
     "-filter_complex",
-    `[0]scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,` +
-      `zoompan=z='min(1.0+0.0018*on,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,` +
-      `format=yuv420p[v]`,
+    `[0]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,` +
+      `fps=30,format=yuv420p[v]`,
     "-map", "[v]",
   ];
   if (music && existsSync(music)) {

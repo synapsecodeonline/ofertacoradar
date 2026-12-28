@@ -483,7 +483,7 @@ function textClip(
   return out;
 }
 
-// Clip de produto: Ken Burns na imagem + legendas ASS + grade
+// Clip de produto: imagem estatica + legendas ASS + grade
 function productClip(
   dir: string,
   name: string,
@@ -508,15 +508,12 @@ function productClip(
   const ass = assFile(dir, name, events);
 
   const out = join(dir, `${name}.mp4`);
-  // zoompan gera o proprio movimento (Ken Burns) — zoom sutil de 1.0 a ~1.12
   run([
-    "-i", imgPath,
+    "-loop", "1", "-framerate", "30", "-i", imgPath,
     "-f", "lavfi", "-t", String(CLIP_S), "-i", BG_CLIP,
     ...audioInput(music, offsetS),
     "-filter_complex",
-    `[0:v]scale=1760:-2:force_original_aspect_ratio=decrease,` +
-      `zoompan=z='min(1+0.0012*on,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':` +
-      `d=${CLIP_S * 30}:s=880x1100:fps=30[prod];` +
+    `[0:v]scale=880:1100:force_original_aspect_ratio=increase:flags=lanczos,crop=880:1100[prod];` +
       `[1:v][prod]overlay=(W-w)/2:390:shortest=1,` +
       `fps=30,subtitles=${ass},${GRADE},` +
       `fade=t=in:st=0:d=0.4,fade=t=out:st=${CLIP_S - 0.4}:d=0.4,format=yuv420p[vout]`,
@@ -528,7 +525,7 @@ function productClip(
   return out;
 }
 
-// Clip a partir do card story (1080x1920): Ken Burns + grade + fade.
+// Clip a partir do card story (1080x1920): estatico + grade + fade.
 // E a mesma imagem que vai pro story — video e card ficam identicos.
 function cardClip(
   dir: string,
@@ -538,17 +535,12 @@ function cardClip(
   offsetS: number,
 ) {
   const out = join(dir, `${name}.mp4`);
-  // zoompan em 2x + downscale = Ken Burns sem jitter (zoompan em
-  // resolucao final produz tremido; renderizar grande e reduzir
-  // suaviza o movimento).
   run([
-    "-i", cardPath,
+    "-loop", "1", "-framerate", "30", "-i", cardPath,
     ...audioInput(music, offsetS),
     "-filter_complex",
-    `[0:v]scale=2160:3840:force_original_aspect_ratio=decrease,` +
-      `zoompan=z='min(1+0.0012*on,1.10)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':` +
-      `d=${CLIP_S * 30}:s=2160x3840:fps=30,` +
-      `scale=${W}:${H},${GRADE},fade=t=in:st=0:d=0.4,` +
+    `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},` +
+      `${GRADE},fade=t=in:st=0:d=0.4,` +
       `fade=t=out:st=${CLIP_S - 0.4}:d=0.4,format=yuv420p[vout]`,
     "-map", "[vout]", "-map", "1:a",
     ...audioMap(0.22),

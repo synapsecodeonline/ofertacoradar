@@ -7,7 +7,7 @@
 //   npx tsx ... --media story | reel | --insights
 //
 // Midias: feed (card 1:1 + legenda), story (card 9:16 sem legenda),
-// reel (card story em Ken Burns + musica, share_to_feed).
+// reel (card story estatico + musica, share_to_feed).
 // Cron: ig-auto-cron.sh <feed|story|reel> — horarios por midia.
 //
 // Env: META_IG_ACCESS_TOKEN (obrig.), META_IG_USER_ID,
@@ -194,7 +194,7 @@ async function qaImage(buf: Buffer, size: "feed" | "story"): Promise<string | nu
   return null;
 }
 
-// ---------- reel (card story + zoom + musica aleatoria) ----------
+// ---------- reel (card story + musica aleatoria, sem zoom) ----------
 
 function pickMusic(): string {
   const musicDir = join(process.cwd(), "music");
@@ -210,9 +210,8 @@ function makeReel(cardPng: string, outMp4: string, seconds = 10) {
     "-loop", "1", "-i", cardPng,
     ...(music && existsSync(music) ? ["-i", music] : []),
     "-filter_complex",
-    `[0]scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,` +
-      `zoompan=z='min(1.0+0.0016*on,1.22)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,` +
-      `format=yuv420p[v]`,
+    `[0]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,` +
+      `fps=30,format=yuv420p[v]`,
     "-map", "[v]",
   ];
   if (music && existsSync(music)) {

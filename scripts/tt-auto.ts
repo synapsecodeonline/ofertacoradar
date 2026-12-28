@@ -6,7 +6,7 @@
 //   npx tsx --env-file=.env --env-file=.env.local scripts/tt-auto.ts --media video|photo
 //   npx tsx ... --status   (checa publicacao pendente)
 //
-// Midias: video (card story em Ken Burns + musica, igual reel IG),
+// Midias: video (card story estatico + musica, igual reel IG),
 // photo (card 1:1 ou story como imagem — PULL_FROM_URL).
 // Cron: tt-auto-cron.sh <video|photo>.
 //
@@ -157,7 +157,7 @@ async function qaImage(buf: Buffer, size: "feed" | "story"): Promise<string | nu
   return null;
 }
 
-// ---------- video (card story + zoom + musica) ----------
+// ---------- video (card story + musica, sem zoom) ----------
 
 function pickMusic(): string {
   const musicDir = join(process.cwd(), "music");
@@ -173,9 +173,8 @@ function makeVideo(cardPng: string, outMp4: string, seconds = 10) {
     "-loop", "1", "-i", cardPng,
     ...(music && existsSync(music) ? ["-i", music] : []),
     "-filter_complex",
-    `[0]scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,` +
-      `zoompan=z='min(1.0+0.0016*on,1.22)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,` +
-      `format=yuv420p[v]`,
+    `[0]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,` +
+      `fps=30,format=yuv420p[v]`,
     "-map", "[v]",
   ];
   if (music && existsSync(music)) {
