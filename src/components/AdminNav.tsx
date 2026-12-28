@@ -12,6 +12,7 @@ const ITEMS = [
   { href: "/admin/servicos", label: "Status" },
   { href: "/admin/kit", label: "Kit IG" },
   { href: "/admin/instagram", label: "Métricas IG" },
+  { href: "/admin/tt", label: "TikTok" },
 ];
 
 const DOWNLOADS = [

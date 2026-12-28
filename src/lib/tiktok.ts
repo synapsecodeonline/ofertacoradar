@@ -34,7 +34,7 @@ export function ttRedirectUri() {
 export function ttAuthUrl(state: string) {
   const p = new URLSearchParams({
     client_key: ttClientKey(),
-    scope: "video.publish",
+    scope: "user.info.basic,video.upload,video.publish",
     response_type: "code",
     redirect_uri: ttRedirectUri(),
     state,

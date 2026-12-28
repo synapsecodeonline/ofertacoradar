@@ -41,6 +41,9 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
+# ffmpeg p/ /api/tt-post (gera mp4 do card na hora do post TikTok)
+RUN apt-get update && apt-get install -y ffmpeg && rm -rf /var/lib/apt/lists/*
+
 # standalone traz server.js + node_modules minimo; copia .next/static.
 # public/ nao existe mais no repo (assets estaticos foram removidos) —
 # sem essa pasta o COPY falharia, entao a linha foi removida.
