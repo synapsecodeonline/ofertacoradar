@@ -51,7 +51,10 @@ async function postToken(fields: Record<string, string>) {
   const r = await fetch(AUTH, { method: "POST", body });
   const d = (await r.json()) as Record<string, unknown> & { error?: string };
   if (!r.ok || d.error || !d.access_token) {
-    throw new Error(`tiktok token: ${JSON.stringify(d).slice(0, 300)}`);
+    const sent = Object.fromEntries(
+      [...body.entries()].map(([k, v]) => [k, k === "client_secret" ? "***" : `${v.slice(0, 12)}…(${v.length})`]),
+    );
+    throw new Error(`tiktok token: ${JSON.stringify(d).slice(0, 300)} | enviado: ${JSON.stringify(sent)}`);
   }
   return d;
 }
