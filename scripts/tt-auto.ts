@@ -204,9 +204,13 @@ async function creatorInfo(): Promise<Record<string, unknown>> {
 }
 
 function pickPrivacy(opts: unknown): string {
-  const list = Array.isArray(opts) ? (opts as { privacy_level?: string }[]) : [];
+  // creator_info retorna strings ("SELF_ONLY") ou objetos ({privacy_level})
+  // dependendo da versao da API — aceita os dois.
+  const list = Array.isArray(opts) ? (opts as (string | { privacy_level?: string })[]) : [];
+  const has = (want: string) =>
+    list.some((o) => (typeof o === "string" ? o === want : o?.privacy_level === want));
   for (const want of ["PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"]) {
-    if (list.some((o) => o.privacy_level === want)) return want;
+    if (has(want)) return want;
   }
   return "SELF_ONLY";
 }
