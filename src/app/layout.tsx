@@ -9,7 +9,7 @@ import {
   COMPANY_CNPJ,
   siteUrl,
 } from "@/lib/site";
-import { IconInstagram, IconTag } from "@/components/Icons";
+import { IconInstagram, IconTiktok, IconTag } from "@/components/Icons";
 import ThemeToggle from "@/components/ThemeToggle";
 import HashLink from "@/components/HashLink";
 import AuthButton from "@/components/AuthButton";
@@ -257,6 +257,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 className="inline-flex items-center gap-1.5 text-zinc-500 transition-colors hover:text-fuchsia-600 dark:text-zinc-400"
               >
                 <IconInstagram className="h-4 w-4" /> Instagram
+              </a>
+              <a
+                href={
+                  process.env.NEXT_PUBLIC_TIKTOK_URL ??
+                  "https://www.tiktok.com/@ofertacoradar"
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+              >
+                <IconTiktok className="h-4 w-4" /> TikTok
               </a>
             </div>
             <div className="flex flex-col gap-2 text-xs text-zinc-400">

@@ -88,6 +88,18 @@ export default function SobrePage() {
               className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
             >
               Instagram
+            </a>{" "}
+            e no nosso{" "}
+            <a
+              href={
+                process.env.NEXT_PUBLIC_TIKTOK_URL ??
+                "https://www.tiktok.com/@ofertacoradar"
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              TikTok
             </a>
             .
           </p>
