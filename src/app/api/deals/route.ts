@@ -29,6 +29,7 @@ export async function GET(request: Request) {
           oldPrice: true,
           discountPct: true,
           merchant: true,
+          imageUrl: true,
         },
         orderBy: { discountPct: { sort: "desc", nulls: "last" } },
         take: 80,

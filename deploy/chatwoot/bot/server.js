@@ -212,6 +212,22 @@ function verifyProductMatch(p, kws, query) {
   return kws.every(hit);
 }
 
+// Score de relevancia: com grupo de sinonimos conta quantos termos do
+// vocabulario batem (console "Console PlayStation 5"=3 > jogo "PS5"=1,
+// entao o console procurado vem primeiro); sem grupo, quantos termos
+// da busca batem no titulo/categoria.
+function matchScore(p, kws, query) {
+  const title = fold(p.title);
+  const cat = fold(p.category || '');
+  const hit = (term) =>
+    term.includes(' ')
+      ? title.includes(term) || cat.includes(term)
+      : wordHit(title, term) || wordHit(cat, term);
+  const group = synGroup(query);
+  const terms = group ? group.vocab : kws;
+  return terms.reduce((n, t) => n + (hit(t) ? 1 : 0), 0);
+}
+
 async function searchProducts(q) {
   // 1 retry em erro de rede/5xx/429 — o túnel/cloudflare falha
   // esporadicamente e uma busca vazia derruba o bot pro caminho da LLM.
@@ -305,7 +321,13 @@ async function catalogContext(query) {
     log(`catalogo "${q}": ${demoted.length} rebaixado(s) p/ relacionado`);
     for (const p of demoted) if (related.length < 6 && !related.some(r => r.id === p.id)) related.push(p);
   }
-  const strongItems = verified;
+  // O produto EXATO pesquisado vem primeiro: ordena por quantos
+  // termos do vocabulario batem (estavel — empate mantem a ordem
+  // round-robin das buscas).
+  const strongItems = verified
+    .map((p, i) => ({ p, i, s: matchScore(p, kws, q) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map(x => x.p);
   const offerItems = strongItems.length ? strongItems : related.slice(0, 3);
   const label = strongItems.length ? 'PRODUTOS DO CATÁLOGO' : 'ITENS RELACIONADOS (menos relevantes)';
   const lines = offerItems.map(p => {
@@ -639,8 +661,11 @@ async function sendDeals(displayId, wa) {
     }
     rememberOffers(displayId, items);
     const reply = `Estas são as ofertas mais quentes agora:\n\n${replyLines(items).join('\n\n')}`;
-    // Anexa os cards das 3 primeiras (mesmo visual do site/email).
-    const cards = (await Promise.all(items.slice(0, 3).map(p => fetchCardImage(p.id)))).filter(Boolean);
+    // 1 imagem por produto (card do site; fallback foto original).
+    const cards = (await Promise.all(items.slice(0, 3).map(async p => {
+      const card = await fetchCardImage(p.id);
+      return card || (p.imageUrl ? await fetchProductImage(p.imageUrl) : null);
+    }))).filter(Boolean);
     const posted = cards.length
       ? await postReplyWithImages(displayId, reply, cards)
       : await postTextReply(displayId, reply);
@@ -879,20 +904,19 @@ async function handleIncoming(payload) {
       : rawReply;
     if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
 
-    // Anexa os CARDS dos produtos (renderizados pelo site, iguais aos
-    // do email) — até 3. Se o /api/card falhar, cai pra foto crua do
-    // primeiro produto; se nada, texto puro.
+    // Anexa 1 imagem POR produto (card do site; se falhar, a foto
+    // original) — toda oferta mostrada chega com imagem.
     const cardItems = found.items.length ? found.items : found.related.slice(0, 3);
     let images = [];
     if (cardItems.length) {
-      const cardResults = await Promise.all(
-        cardItems.slice(0, 3).map(p => fetchCardImage(p.id))
+      const perItem = await Promise.all(
+        cardItems.slice(0, 3).map(async p => {
+          const card = await fetchCardImage(p.id);
+          if (card) return card;
+          return p.imageUrl ? await fetchProductImage(p.imageUrl) : null;
+        })
       );
-      images = cardResults.filter(Boolean);
-      if (!images.length) {
-        const raw = cardItems[0].imageUrl ? await fetchProductImage(cardItems[0].imageUrl) : null;
-        if (raw) images = [raw];
-      }
+      images = perItem.filter(Boolean);
     }
     if (images.length) log(`conv ${displayId}: ${images.length} anexo(s) de produto`);
 
