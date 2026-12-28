@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/admin";
 import { timeAgo } from "@/lib/timeago";
 import ScrapeButtons from "@/components/ScrapeButtons";
+import AdminNav from "@/components/AdminNav";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Serviços — Admin", robots: { index: false } };
@@ -223,21 +223,10 @@ export default async function ServicosPage() {
           <h1 className="text-3xl font-extrabold tracking-tight">Serviços</h1>
           <p className="mt-1 text-sm text-zinc-500">Monitoramento interno e externo — {now.toLocaleString("pt-BR")}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/admin"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            ← Admin
-          </Link>
-          <Link
-            href="/"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            ← Site
-          </Link>
-        </div>
       </header>
+      <div className="mb-6">
+        <AdminNav />
+      </div>
 
       {/* Serviços externos */}
       <div className="mb-8">

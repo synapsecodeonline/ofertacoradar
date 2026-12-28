@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/admin";
+import AdminNav from "@/components/AdminNav";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Instagram", robots: { index: false } };
@@ -98,15 +99,15 @@ export default async function AdminInstagramPage() {
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-8">
       <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Link href="/admin" className="text-xs font-semibold text-zinc-500 hover:text-emerald-600">
-            ← Admin
-          </Link>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight">Instagram</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">Instagram</h1>
           <p className="mt-1 text-sm text-zinc-500">
             Posts automáticos do kit + métricas coletadas via Graph API (20h após cada post).
           </p>
         </div>
       </header>
+      <div className="mb-6">
+        <AdminNav />
+      </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {kpis.map((k) => (

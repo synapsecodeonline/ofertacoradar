@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { isAdmin } from "@/lib/admin";
@@ -6,6 +5,7 @@ import { getInstagramKit } from "@/lib/instagramKit";
 import { formatPrice } from "@/lib/format";
 import CopyCaption from "@/components/CopyCaption";
 import KitDownload from "@/components/KitDownload";
+import AdminNav from "@/components/AdminNav";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Kit Instagram", robots: { index: false } };
@@ -32,13 +32,7 @@ export default async function AdminKitPage() {
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-8">
       <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Link
-            href="/admin"
-            className="text-xs font-semibold text-zinc-500 hover:text-emerald-600"
-          >
-            ← Admin
-          </Link>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight">
+          <h1 className="text-2xl font-extrabold tracking-tight">
             Kit Instagram — ofertas do dia
           </h1>
           <p className="mt-1 text-sm text-zinc-500">
@@ -55,6 +49,9 @@ export default async function AdminKitPage() {
           Versão JSON (20 itens)
         </a>
       </header>
+      <div className="mb-6">
+        <AdminNav />
+      </div>
 
       {kit.items.length === 0 ? (
         <p className="py-16 text-center text-zinc-500">

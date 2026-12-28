@@ -8,6 +8,7 @@ import { getRevenueReport, type SourceRevenue } from "@/lib/reports";
 import AdminSyncButton from "@/components/AdminSyncButton";
 import AdminAutoRefresh from "@/components/AdminAutoRefresh";
 import AdminAmzForm from "@/components/AdminAmzForm";
+import AdminNav from "@/components/AdminNav";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Admin", robots: { index: false } };
@@ -413,44 +414,9 @@ export default async function AdminPage() {
           <h1 className="text-3xl font-extrabold tracking-tight">Admin</h1>
           <p className="mt-1 text-sm text-zinc-500">Acesso restrito</p>
         </div>
-        <div className="flex items-center gap-2">
-          <a
-            href="/api/admin/export"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            Exportar CSV
-          </a>
-          <a
-            href="/api/admin/subscribers"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            Subscribers
-          </a>
-          <Link
-            href="/admin/servicos"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            Serviços
-          </Link>
-          <Link
-            href="/admin/kit"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            Kit Instagram
-          </Link>
-          <Link
-            href="/admin/instagram"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            Instagram
-          </Link>
+        <div className="flex flex-wrap items-center gap-2">
           <AdminSyncButton />
-          <Link
-            href="/"
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900"
-          >
-            ← Site
-          </Link>
+          <AdminNav />
         </div>
       </header>
       <AdminAutoRefresh seconds={syncBusy ? 15 : 60} />
