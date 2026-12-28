@@ -48,7 +48,13 @@ async function postToken(fields: Record<string, string>) {
     client_secret: ttClientSecret(),
     ...fields,
   });
-  const r = await fetch(AUTH, { method: "POST", body });
+  // TikTok exige Content-Type EXATO "application/x-www-form-urlencoded" —
+  // o ";charset=UTF-8" que o fetch adiciona sozinho retorna "malformed".
+  const r = await fetch(AUTH, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+  });
   const d = (await r.json()) as Record<string, unknown> & { error?: string };
   if (!r.ok || d.error || !d.access_token) {
     const sent = Object.fromEntries(
