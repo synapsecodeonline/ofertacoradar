@@ -118,6 +118,35 @@ function keywords(q) {
     .slice(0, 5);
 }
 
+// Match por PALAVRA inteira no titulo/categoria — substring pura
+// deixava "Gamer" casar com "game" e "video" em descricao qualquer.
+function fold(s) {
+  return String(s || '').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ');
+}
+function wordHit(haystack, term) {
+  const re = new RegExp(`(^|[^a-z0-9])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?([^a-z0-9]|$)`);
+  return re.test(haystack);
+}
+// Sinonimos de categoria: "video game" precisa casar console cuja
+// categoria e "games" mesmo sem a palavra "video" no titulo.
+const CAT_SYNONYMS = {
+  games: ['game', 'games', 'jogo', 'jogos', 'videogame', 'video', 'videogames', 'console', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
+};
+function verifyProductMatch(p, kws) {
+  if (!kws.length) return true;
+  const title = fold(p.title);
+  const cat = fold(p.category || '');
+  const catTerms = CAT_SYNONYMS[cat] || [];
+  return kws.every(k =>
+    wordHit(title, k) ||
+    wordHit(cat, k) ||
+    catTerms.includes(k) ||
+    catTerms.includes(k.replace(/s$/, ''))
+  );
+}
+
 async function searchProducts(q) {
   // 1 retry em erro de rede/5xx/429 — o túnel/cloudflare falha
   // esporadicamente e uma busca vazia derruba o bot pro caminho da LLM.
@@ -175,7 +204,20 @@ async function catalogContext(query) {
   }
   log(`catalogo "${q}": ${items.length} fortes, ${related.length} relacionados`);
   if (!items.length && !related.length) return { context: '', items: [], related: [] };
-  const strongItems = items.length ? items : [];
+  // Verificacao pos-busca: item "forte" so fica se TODOS os termos da
+  // busca batem no titulo/categoria como palavra inteira (ou sinonimo
+  // de categoria — "video game" casa console cuja categoria e games).
+  // Caso real: "Tem video game?" trazia headset "Gamer" como forte.
+  const verified = [];
+  const demoted = [];
+  for (const p of items) {
+    (verifyProductMatch(p, kws) ? verified : demoted).push(p);
+  }
+  if (demoted.length) {
+    log(`catalogo "${q}": ${demoted.length} rebaixado(s) p/ relacionado`);
+    for (const p of demoted) if (related.length < 6 && !related.some(r => r.id === p.id)) related.push(p);
+  }
+  const strongItems = verified;
   const offerItems = strongItems.length ? strongItems : related.slice(0, 3);
   const label = strongItems.length ? 'PRODUTOS DO CATÁLOGO' : 'ITENS RELACIONADOS (menos relevantes)';
   const lines = offerItems.map(p => {
@@ -407,13 +449,18 @@ function formatFor(channel, text) {
 }
 
 // Titulo de botao/lista do WhatsApp: reply buttons <=20 chars, list
-// rows <=24. Usamos 20 p/ servir nos dois. Tira emoji (conta duplo).
+// rows <=24. Usamos 20 p/ servir nos dois. Corta em fronteira de
+// palavra e tira emoji (que conta dobro na contagem do WhatsApp).
 function shortTitle(title, max = 20) {
   const clean = String(title || '')
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2B00}-\u{2BFF}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return (clean || 'Oferta').slice(0, max);
+  let s = (clean || 'Oferta').slice(0, max);
+  const sp = s.lastIndexOf(' ');
+  if (sp > max * 0.5) s = s.slice(0, sp);
+  s = s.replace(/[\s\-–—:;,.]+$/u, '');
+  return s || 'Oferta';
 }
 
 // Mensagem interativa (botoes se <=3 itens, lista se >3) — Chatwoot
@@ -438,11 +485,12 @@ async function postInteractive(displayId, content, items) {
   }
 }
 
-// Seletor "toque numa oferta" — o toque volta como a title do item,
-// que comeca com "Oferta N" e cai no intent PICK_RE.
+// Seletor "toque numa oferta" — mostra os MESMOS itens numerados do
+// texto (replyLines exibe 3). O toque volta como "N) Nome..." e cai
+// no intent PICK_RE, que busca o item exato guardado em lastOffers.
 function offerPickerItems(items) {
-  return items.slice(0, 6).map((p, i) => ({
-    title: shortTitle(`Oferta ${i + 1}: ${p.title}`),
+  return items.slice(0, 3).map((p, i) => ({
+    title: shortTitle(`${i + 1}) ${p.title}`, 20),
     value: `pick_${i}`,
   }));
 }
@@ -559,7 +607,8 @@ const ASK_PRODUCT_RE = /^(buscar produto|quero buscar|procurar|o que (voc[êe]|v
 // So dispara quando a msg INTEIRA e pedido de ofertas — "ofertas de
 // fone bluetooth" tem que cair na busca de produto, nao no top geral.
 const DEALS_RE = /^(?:(?:ver|quero ver|mostrar?|me mostra|me mande?|quero|tem|quais sao|quais são)\s+)?(?:(?:as|umas|melhores?|top)\s+)?(?:ofertas?|promo(ç|c)(õ|o)es|descontos?|melhores pre[çc]os|black ?friday)(?:\s+(?:do dia|de hoje|agora|da semana))?[\s!.?]*$/i;
-const PICK_RE = /\b(?:oferta|item|produto|op[çc][ãa]o)\s*#?\s*(\d{1,2})\b/i;
+// "Oferta 2"/"produto 1" OU o formato do seletor "2) Nome do produto".
+const PICK_RE = /\b(?:oferta|item|produto|op[çc][ãa]o)\s*#?\s*(\d{1,2})\b|^\s*(\d{1,2})\s*[).-]/i;
 
 // FAQ — respostas curtas e precisas p/ duvidas comuns (roda DEPOIS da
 // busca no catalogo: se achou produto, produto ganha).
@@ -590,14 +639,18 @@ async function deterministicReply(displayId, wa, rawText, userMsgCount) {
 
   const pick = low.match(PICK_RE);
   if (pick) {
+    const num = Number(pick[1] || pick[2]);
+    // "2) alguma coisa" solto (sem lista anterior) e texto normal,
+    // nao escolha de oferta — so "oferta/item/produto N" forca busca.
     let items = recallOffers(displayId);
+    if (!pick[1] && !items) return false;
     if (!items) {
       try {
         const r = await fetch(`${SITE_URL}/api/deals`, { signal: AbortSignal.timeout(15000) });
         items = r.ok ? ((await r.json()).products || []) : [];
       } catch { items = []; }
     }
-    const item = items[Number(pick[1]) - 1];
+    const item = items[num - 1];
     if (item) { await sendSingleOffer(displayId, wa, item); return true; }
     await postTextReply(displayId, 'Essa opção expirou. Me fala de novo o que você procura que eu busco!');
     return true;
@@ -619,6 +672,29 @@ async function deterministicReply(displayId, wa, rawText, userMsgCount) {
 function faqReply(text) {
   const hit = FAQ.find(f => f.re.test(text));
   return hit ? hit.text : null;
+}
+
+// Distingue "busca de produto" de "pergunta" — so busca de produto
+// ganha a resposta deterministica de nao-encontrado. Perguntas vai
+// pra FAQ/LLM (que sabem responder sem catalogo).
+const PRODUCT_HINT = /\b(t[eê]m|vende|venden|procuro|busco|buscando|quero|preciso|procurando|achou|algum|alguma|presente|oferta)\b/i;
+const QUESTION_START = /^(como|qual|quais|onde|quando|por ?qu|quanto|cuanto|[eé]|est[aá]|d[úu]vida|ajuda|por que|cade|cad[êe]|voc[êe]s? (s[aã]o|[eé]s?|fazem|vendem)|vc (s[aã]o|[eé]|faz)|funciona)/i;
+const META_TERMS = new Set(['site', 'url', 'link', 'pagina', 'endereco', 'contato', 'whatsapp', 'instagram', 'tiktok', 'email', 'horario', 'atendimento']);
+function looksLikeProductQuery(text) {
+  const t = normText(text);
+  const kws = keywords(t).filter(k => !META_TERMS.has(k));
+  if (!kws.length) return false;
+  if (PRODUCT_HINT.test(t)) return true;
+  if (QUESTION_START.test(t.toLowerCase())) return false;
+  return true;
+}
+
+// Resposta honesta quando o catalogo nao tem o produto — nunca deixa
+// a LLM inventar. Oferece busca alternativa e link direto.
+function notFoundReply(query) {
+  const q = String(query || '').slice(0, 60).trim();
+  const link = `${SITE_URL}/?q=${encodeURIComponent(q)}`;
+  return `Não encontrei "${q}" no catálogo agora 😕\n\nMas posso te ajudar de outros jeitos:\n1️⃣ Me diz a marca ou modelo que eu procuro de novo\n2️⃣ Busca direta no site: ${link}\n\nOu toca em "Ofertas do dia" pra ver os campeões de desconto!`;
 }
 
 async function handleIncoming(payload) {
@@ -684,12 +760,16 @@ async function handleIncoming(payload) {
     // nunca deixa a LLM inventar preco/produto). Sem match forte mas
     // com relacionados: sugere-os como tal. FAQ cobre duvidas comuns.
     // Sem nada: LLM responde.
-    const faq = !found.items.length && !found.related.length ? faqReply(last.content) : null;
+    const noCatalog = !found.items.length && !found.related.length;
+    const faq = noCatalog ? faqReply(last.content) : null;
     const rawReply = found.items.length
       ? productReply(last.content.slice(0, 60), found.items)
       : found.related.length
         ? relatedReply(last.content.slice(0, 60), found.related.slice(0, 3))
-        : faq || await askLLM(chat, found.context, wa);
+        : faq
+          || (looksLikeProductQuery(last.content)
+            ? notFoundReply(last.content)
+            : await askLLM(chat, found.context, wa));
     // Rede de seguranca: NUNCA deixa travessao vazar pro cliente —
     // a LLM as vezes ignora o prompt e titulos de produto tambem
     // podem trazer o caractere. No WhatsApp converte md p/ formato nativo.
