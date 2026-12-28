@@ -180,6 +180,22 @@ export async function publishVideo(videoUrl: string, info: PostInfo): Promise<st
   }
 }
 
+// Upload to TikTok (video.upload): vai p/ a caixa de entrada do app como
+// rascunho — o usuario finaliza no TikTok e pode anexar link de produto
+// da vitrine (TikTok Shop) antes de publicar. post_info nao leva
+// privacy_level: o usuario escolhe na hora de postar.
+export async function publishVideoDraft(videoUrl: string, title: string): Promise<string> {
+  const d = await ttApi("/post/publish/inbox/video/init/", {
+    body: {
+      post_info: { title: title.slice(0, 2200) },
+      source_info: { source: "PULL_FROM_URL", video_url: videoUrl },
+    },
+  });
+  const data = d.data as { publish_id?: string } | undefined;
+  if (!data?.publish_id) throw new Error(`inbox/video/init sem publish_id: ${JSON.stringify(d).slice(0, 200)}`);
+  return data.publish_id;
+}
+
 export async function fetchPostStatus(publishId: string): Promise<Record<string, unknown>> {
   const d = await ttApi("/post/publish/status/fetch/", {
     body: { publish_id: publishId },

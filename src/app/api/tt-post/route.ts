@@ -6,6 +6,7 @@ import {
   pickProduct,
   makeVideoFile,
   publishVideo,
+  publishVideoDraft,
   fetchPostStatus,
 } from "@/lib/tiktok-post";
 
@@ -67,11 +68,12 @@ export async function POST(request: NextRequest) {
   }
 
   const productId = Number(body.productId);
+  const draft = body.draft === true;
   const privacy = String(body.privacy_level ?? "");
   const title = String(body.title ?? "").trim();
-  if (!productId || !privacy || !title) {
+  if (!productId || !title || (!draft && !privacy)) {
     return NextResponse.json(
-      { error: "productId, privacy_level e title sao obrigatorios" },
+      { error: "productId, title e privacy_level (ou draft) sao obrigatorios" },
       { status: 400 },
     );
   }
@@ -82,15 +84,17 @@ export async function POST(request: NextRequest) {
 
   try {
     const { url } = await makeVideoFile(productId);
-    const publishId = await publishVideo(url, {
-      title,
-      privacy_level: privacy,
-      disable_comment: body.disable_comment === true,
-      disable_duet: body.disable_duet === true,
-      disable_stitch: body.disable_stitch === true,
-      brand_content_toggle: body.brand_content_toggle === true,
-      brand_organic_toggle: body.brand_organic_toggle === true,
-    });
+    const publishId = draft
+      ? await publishVideoDraft(url, title)
+      : await publishVideo(url, {
+          title,
+          privacy_level: privacy,
+          disable_comment: body.disable_comment === true,
+          disable_duet: body.disable_duet === true,
+          disable_stitch: body.disable_stitch === true,
+          brand_content_toggle: body.brand_content_toggle === true,
+          brand_organic_toggle: body.brand_organic_toggle === true,
+        });
     return NextResponse.json({ publish_id: publishId });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 400) }, { status: 502 });

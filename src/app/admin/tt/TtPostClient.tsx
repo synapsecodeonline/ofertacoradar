@@ -52,6 +52,7 @@ export default function TtPostClient() {
   const [brandSelf, setBrandSelf] = useState(false);
   const [brandContent, setBrandContent] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [draft, setDraft] = useState(false);
 
   const [posting, setPosting] = useState(false);
   const [postStatus, setPostStatus] = useState<Record<string, unknown> | null>(null);
@@ -115,6 +116,7 @@ export default function TtPostClient() {
           productId: product.id,
           title,
           privacy_level: privacy,
+          draft,
           consent: true,
           disable_comment: !allowComment,
           disable_duet: !allowDuet || !!creator?.duetDisabled,
@@ -306,14 +308,20 @@ export default function TtPostClient() {
             O post pode levar alguns minutos para aparecer no perfil.
           </span>
         </label>
+        <label className="mb-3 flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} className="mt-1" />
+          <span>
+            Enviar como <strong>rascunho</strong> — cai na caixa de entrada do app TikTok e você finaliza lá (dá pra adicionar link de produto da vitrine/TikTok Shop antes de postar).
+          </span>
+        </label>
         <button
           onClick={publish}
-          disabled={!product || !privacy || !consent || posting || (commercial && !brandSelf && !brandContent)}
-          className="mt-4 w-full rounded-xl bg-zinc-900 py-3 text-sm font-bold text-white disabled:opacity-40 dark:bg-emerald-500 dark:text-zinc-950"
+          disabled={!product || !consent || posting || (!draft && !privacy) || (commercial && !brandSelf && !brandContent)}
+          className="mt-1 w-full rounded-xl bg-zinc-900 py-3 text-sm font-bold text-white disabled:opacity-40 dark:bg-emerald-500 dark:text-zinc-950"
         >
-          {posting ? "Gerando vídeo e publicando…" : "Publicar no TikTok"}
+          {posting ? "Gerando vídeo e publicando…" : draft ? "Enviar rascunho pro TikTok" : "Publicar no TikTok"}
         </button>
-        {!privacy && <p className="mt-2 text-center text-xs text-zinc-500">Selecione a privacidade para habilitar.</p>}
+        {!privacy && !draft && <p className="mt-2 text-center text-xs text-zinc-500">Selecione a privacidade para habilitar.</p>}
         {commercial && !brandSelf && !brandContent && (
           <p className="mt-2 text-center text-xs text-amber-600">Marque &quot;Sua marca&quot; ou &quot;Conteúdo de marca&quot;.</p>
         )}
