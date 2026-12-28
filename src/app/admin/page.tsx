@@ -375,12 +375,15 @@ export default async function AdminPage() {
   }
 
   // ---- KPIs: so o que importa ----
-  const conversion7d = evPv7d > 0 ? ((evClk7d / evPv7d) * 100).toFixed(2) : "0.00";
+  // "Conversao" (cliques/visitas) foi removida: cliques vem de /ir/ por
+  // superficies sem pageview (email, bio IG, WhatsApp) — a razao nao
+  // significa nada. Comissao real das APIs substitui como KPI de resultado.
+  const commission30d = revenue.reduce((a, r) => a + (r.commission ?? 0), 0);
   const kpis = [
-    { label: "Visitas 24h", value: evPv24h },
-    { label: "Cliques 24h", value: evClk24h || clicks24h },
-    { label: "Conversão 7d", value: `${conversion7d}%` },
-    { label: "Subscribers", value: subsTotal },
+    { label: "Visitas 24h", value: evPv24h.toLocaleString("pt-BR") },
+    { label: "Cliques 24h", value: (evClk24h || clicks24h).toLocaleString("pt-BR") },
+    { label: "Comissão 30d", value: brl(commission30d) },
+    { label: "Assinantes", value: subsTotal.toLocaleString("pt-BR") },
   ];
 
   const maxMerchant = Math.max(1, ...topMerchants.map((m) => Number(m.n)));
@@ -444,7 +447,7 @@ export default async function AdminPage() {
         {kpis.map((k) => (
           <div key={k.label} className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
             <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-400">{k.label}</p>
-            <p className="mt-1 text-2xl font-extrabold tabular-nums">{k.value.toLocaleString("pt-BR")}</p>
+            <p className="mt-1 text-2xl font-extrabold tabular-nums">{k.value}</p>
           </div>
         ))}
       </div>
