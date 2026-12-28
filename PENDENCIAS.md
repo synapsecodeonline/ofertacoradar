@@ -49,12 +49,15 @@
 - [ ] **TikTok — auditoria do app de produção** — integração 100%
       funcional no sandbox (OAuth Login Kit + Direct Post, posts
       SELF_ONLY no perfil @ofertacoradar com conta privada). App
-      "Synapse Code" (produção) submetido à revisão do Content Posting
-      API em 28/12/2026 com vídeo demo. Pós-aprovação: trocar
+      "Synapse Code" (produção) **resubmetido 28/12** com demo video
+      completo (OAuth + consent + publish + post, gravado no celular).
+      `tt-auto-cron.sh video` **já instalado** (4x/dia — posta privado
+      agora, público automático após aprovação). Pós-aprovação: trocar
       `TT_CLIENT_KEY`/`TT_CLIENT_SECRET` no `.env` da VPS → re-autorizar
-      em `/api/tt-auth/start` → voltar conta pública → instalar
-      `tt-auto-cron.sh` no crontab (**ainda não instalado**). Docs
-      técnicas completas no AGENTS.md (seção TikTok).
+      em `/api/tt-auth/start` → voltar conta pública. **Bio do TikTok**:
+      adicionar `ofertacoradar.com.br` manualmente no perfil (não há API).
+      TikTok Shop: exige 1.000 seguidores (BR) — checar contagem no app.
+      Docs técnicas completas no AGENTS.md (seção TikTok).
 - [ ] **Shopee afiliado** — cadastro em análise há semanas; mesmo após
       aprovado, a Open API exige liberação manual (portal do afiliado →
       "Meu API" → status Válido → App ID + Senha). Scraper próprio já
@@ -114,8 +117,10 @@
   `tt-token` com refresh automático, vídeo estático do card via
   `PULL_FROM_URL` no domínio verificado, fallback SELF_ONLY (app não
   auditado exige conta privada), status fetch corrigido (POST JSON, não
-  GET). Vídeo demo gravado via ADB no celular Samsung (`demo-tiktok.mp4`
-  na home do PC) e app de produção submetido à auditoria.
+  GET). Demo video regravado completo no celular (`demo-tiktok-v3.mp4`
+  na home do PC — OAuth + consent + publish + post privado) e app de
+  produção resubmetido à auditoria (28/12). Cron `tt-auto` 4x/dia
+  instalado; link do TikTok adicionado ao site (footer/sobre/ofertas).
 - **Vídeos sem zoom** — `zoompan`/Ken Burns removido de `tt-auto.ts`,
   `ig-auto.ts`, `daily-kit.ts` e `instagram-coupon.ts` — cards agora
   estáticos + música (a pedido, 28/12).
