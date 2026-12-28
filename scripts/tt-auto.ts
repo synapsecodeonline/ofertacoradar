@@ -211,32 +211,61 @@ function pickPrivacy(opts: unknown): string {
   return "SELF_ONLY";
 }
 
+// App nao auditado so posta SELF_ONLY — o creator_info lista todas as
+// opcoes mas o publish rejeita as publicas com 403. Se der esse erro,
+// retenta uma vez forçando privado (esperado ate a auditoria passar).
+function isPrivateOnlyErr(e: unknown): boolean {
+  return /unaudited_client|private_accounts/i.test(String(e instanceof Error ? e.message : e));
+}
+
 async function publishVideo(videoUrl: string, title: string): Promise<string> {
   const info = await creatorInfo();
-  const privacy = pickPrivacy(info.privacy_level_options);
-  const d = await ttApi("/post/publish/video/init/", {
-    body: {
-      post_info: { title: title.slice(0, 2200), privacy_level: privacy },
-      source_info: { source: "PULL_FROM_URL", video_url: videoUrl },
-    },
-  });
-  const data = d.data as { publish_id?: string } | undefined;
-  if (!data?.publish_id) throw new Error(`video/init sem publish_id: ${JSON.stringify(d).slice(0, 200)}`);
-  return data.publish_id;
+  const options = pickPrivacy(info.privacy_level_options);
+  for (const privacy of [options, "SELF_ONLY"] as const) {
+    try {
+      const d = await ttApi("/post/publish/video/init/", {
+        body: {
+          post_info: { title: title.slice(0, 2200), privacy_level: privacy },
+          source_info: { source: "PULL_FROM_URL", video_url: videoUrl },
+        },
+      });
+      const data = d.data as { publish_id?: string } | undefined;
+      if (!data?.publish_id) throw new Error(`video/init sem publish_id: ${JSON.stringify(d).slice(0, 200)}`);
+      return data.publish_id;
+    } catch (e) {
+      if (privacy !== "SELF_ONLY" && isPrivateOnlyErr(e)) {
+        console.log("app nao auditado — postando como SELF_ONLY (privado)");
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error("unreachable");
 }
 
 async function publishPhoto(photoUrl: string, title: string): Promise<string> {
   const info = await creatorInfo();
-  const privacy = pickPrivacy(info.privacy_level_options);
-  const d = await ttApi("/post/publish/content/init/", {
-    body: {
-      post_info: { title: title.slice(0, 2200), privacy_level: privacy },
-      source_info: { source: "PULL_FROM_URL", photo_cover_index: 0, photo_images: [photoUrl] },
-    },
-  });
-  const data = d.data as { publish_id?: string } | undefined;
-  if (!data?.publish_id) throw new Error(`content/init sem publish_id: ${JSON.stringify(d).slice(0, 200)}`);
-  return data.publish_id;
+  const options = pickPrivacy(info.privacy_level_options);
+  for (const privacy of [options, "SELF_ONLY"] as const) {
+    try {
+      const d = await ttApi("/post/publish/content/init/", {
+        body: {
+          post_info: { title: title.slice(0, 2200), privacy_level: privacy },
+          source_info: { source: "PULL_FROM_URL", photo_cover_index: 0, photo_images: [photoUrl] },
+        },
+      });
+      const data = d.data as { publish_id?: string } | undefined;
+      if (!data?.publish_id) throw new Error(`content/init sem publish_id: ${JSON.stringify(d).slice(0, 200)}`);
+      return data.publish_id;
+    } catch (e) {
+      if (privacy !== "SELF_ONLY" && isPrivateOnlyErr(e)) {
+        console.log("app nao auditado — postando como SELF_ONLY (privado)");
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error("unreachable");
 }
 
 async function publishStatus(publishId: string): Promise<Record<string, unknown>> {
