@@ -273,7 +273,7 @@ async function publishPhoto(photoUrl: string, title: string): Promise<string> {
 }
 
 async function publishStatus(publishId: string): Promise<Record<string, unknown>> {
-  const d = await ttApi(`/post/publish/status/fetch/?publish_id=${publishId}`);
+  const d = await ttApi(`/post/publish/status/fetch/?publish_id=${encodeURIComponent(publishId)}`);
   return (d.data as Record<string, unknown>) ?? {};
 }
 
@@ -353,11 +353,17 @@ async function postMedia(media: "video" | "photo") {
       const videoUrl = `${SITE}/api/media/${mp4Path.split("/").pop()}`;
       const publishId = await publishVideo(videoUrl, caption);
       console.log("publish_id:", publishId, "— aguardando processamento...");
-      // TikTok processa async — checa status algumas vezes
+      // TikTok processa async — checa status algumas vezes.
+      // Falha no fetch nao invalida o post (init ja foi aceito) — so loga.
       let status: Record<string, unknown> = {};
       for (let i = 0; i < 15; i++) {
         await sleep(5000);
-        status = await publishStatus(publishId);
+        try {
+          status = await publishStatus(publishId);
+        } catch (e) {
+          console.log("status fetch falhou:", String(e).slice(0, 160));
+          continue;
+        }
         const s = String(status.status ?? "");
         if (s === "PUBLISH_COMPLETE" || s === "FAILED") break;
       }
@@ -383,7 +389,12 @@ async function postMedia(media: "video" | "photo") {
     let status: Record<string, unknown> = {};
     for (let i = 0; i < 15; i++) {
       await sleep(5000);
-      status = await publishStatus(publishId);
+      try {
+        status = await publishStatus(publishId);
+      } catch (e) {
+        console.log("status fetch falhou:", String(e).slice(0, 160));
+        continue;
+      }
       const s = String(status.status ?? "");
       if (s === "PUBLISH_COMPLETE" || s === "FAILED") break;
     }
