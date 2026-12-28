@@ -1,6 +1,6 @@
 # Pendências — Ofertaço Radar
 
-> Atualizado em 02/12/2026. Itens agrupados por o que
+> Atualizado em 28/12/2026. Itens agrupados por o que
 > depende de você, de terceiros, ou de código.
 
 ## ⏳ Dependem de ação sua / terceiros
@@ -46,6 +46,28 @@
       publicado no footer (todas as páginas) e nas duas políticas
       (nov/2026). Revisão jurídica das políticas segue recomendada, mas
       o site está identificado.
+- [ ] **TikTok — auditoria do app de produção** — integração 100%
+      funcional no sandbox (OAuth Login Kit + Direct Post, posts
+      SELF_ONLY no perfil @ofertacoradar com conta privada). App
+      "Synapse Code" (produção) submetido à revisão do Content Posting
+      API em 28/12/2026 com vídeo demo. Pós-aprovação: trocar
+      `TT_CLIENT_KEY`/`TT_CLIENT_SECRET` no `.env` da VPS → re-autorizar
+      em `/api/tt-auth/start` → voltar conta pública → instalar
+      `tt-auto-cron.sh` no crontab (**ainda não instalado**). Docs
+      técnicas completas no AGENTS.md (seção TikTok).
+- [ ] **Shopee afiliado** — cadastro em análise há semanas; mesmo após
+      aprovado, a Open API exige liberação manual (portal do afiliado →
+      "Meu API" → status Válido → App ID + Senha). Scraper próprio já
+      pronto: `scripts/shopee-scrape.ts` + `deploy/shopee/` + dispatch
+      `shopee` no admin (28/12).
+- [ ] **Mercado Livre — novas credenciais** — app novo em revisão no
+      DevCenter; `ML_CLIENT_ID`/`ML_CLIENT_SECRET` atuais retornam
+      `invalid_client` (mortas). Quando aprovarem: mandar Client ID +
+      Secret → atualizar `.env` → rodar `scripts/ml-probe.ts` → se
+      retornar produtos, ligar `ML_SYNC=1` e desligar `ml-cron.sh` +
+      dispatch `ml`.
+- [ ] **Chatwoot — adicionar usuário ao time "Atendimento Humano"** —
+      pendente desde a migração pra VPS.
 
 ## 🔧 Melhorias técnicas pendentes
 
@@ -87,6 +109,23 @@
 
 ## ✅ Recentemente concluído (referência)
 
+- **TikTok Content Posting API (sandbox)** — OAuth + Direct Post
+  funcionando de ponta a ponta (28/12): token em `ScriptState`
+  `tt-token` com refresh automático, vídeo estático do card via
+  `PULL_FROM_URL` no domínio verificado, fallback SELF_ONLY (app não
+  auditado exige conta privada), status fetch corrigido (POST JSON, não
+  GET). Vídeo demo gravado via ADB no celular Samsung (`demo-tiktok.mp4`
+  na home do PC) e app de produção submetido à auditoria.
+- **Vídeos sem zoom** — `zoompan`/Ken Burns removido de `tt-auto.ts`,
+  `ig-auto.ts`, `daily-kit.ts` e `instagram-coupon.ts` — cards agora
+  estáticos + música (a pedido, 28/12).
+- **Admin mobile + KPI** — `AdminNav` compartilhado (Painel/Status/
+  Kit IG/Métricas IG + utilitários, `flex-wrap` no mobile); KPI
+  "Conversão 7d" substituído por "Comissão 30d" (`getRevenueReport`,
+  API de pedidos Lomadee); banner Réveillon no lugar do de Natal.
+- **Auditoria de comissões** — todos os produtos com cobertura de
+  comissão confirmada (prod-lomadee via shortener `/ir/`, camp/amz com
+  `affiliateUrl`, ml com `matt_tool_id`).
 - **Confiabilidade comercial (análise 05/12)** — `saneOldPrice()` no ingest
   descarta âncora >4× ou item usado/seminovo (backfill zerou 7k âncoras
   inválidas; desconto ≥80% passou a zero — era tudo fake); `Product.isRx`
