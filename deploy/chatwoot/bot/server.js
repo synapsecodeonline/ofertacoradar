@@ -134,17 +134,82 @@ function wordHit(haystack, term) {
 const CAT_SYNONYMS = {
   games: ['game', 'games', 'jogo', 'jogos', 'videogame', 'video', 'videogames', 'console', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
 };
-function verifyProductMatch(p, kws) {
-  if (!kws.length) return true;
+// JOGO DE SINONIMOS — intencao do usuario -> vocabulario equivalente.
+// re: detecta a intencao na mensagem; vocab: termos que provam que o
+// produto e do grupo (match exato); search: queries extras p/ o
+// /api/search trazer consoles quando pedem "video game", etc.
+const SYN_GROUPS = [
+  {
+    re: /\b(video ?games?|videogames?|games?|jogos?|console|playstation|ps[45]|xbox|nintendo)\b/i,
+    vocab: ['video game', 'videogame', 'game', 'games', 'jogo', 'jogos', 'console', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
+    search: ['console', 'playstation', 'xbox', 'jogo videogame'],
+  },
+  {
+    re: /\b(celular|smartphones?|telefones?|iphone|galaxy|xiaomi|motorola|android)\b/i,
+    vocab: ['celular', 'smartphone', 'telefone', 'phone', 'iphone', 'galaxy', 'xiaomi', 'motorola', 'android'],
+    search: ['celular smartphone', 'iphone', 'xiaomi celular'],
+  },
+  {
+    re: /\b(fones?|headsets?|earphones?|auriculares?)\b/i,
+    vocab: ['fone', 'headset', 'earphone', 'auricular', 'fone ouvido', 'fone de ouvido', 'audio'],
+    search: ['fone de ouvido', 'headset', 'fone bluetooth'],
+  },
+  {
+    re: /\b(notebooks?|laptops?|computadores?|pc gamer)\b/i,
+    vocab: ['notebook', 'laptop', 'computador', 'pc', 'desktop', 'all in one'],
+    search: ['notebook', 'laptop'],
+  },
+  {
+    re: /\b(tv|televis[aã]o|smart ?tv|monitores?)\b/i,
+    vocab: ['tv', 'televisao', 'smart tv', 'monitor'],
+    search: ['smart tv', 'televisao'],
+  },
+  {
+    re: /\b(air ?fry|fritadeira)\b/i,
+    vocab: ['fritadeira', 'air fryer', 'airfryer', 'fritadeira eletrica'],
+    search: ['fritadeira eletrica', 'air fryer'],
+  },
+  {
+    re: /\b(smart ?watch|relogio inteligente)\b/i,
+    vocab: ['smartwatch', 'smart watch', 'relogio inteligente'],
+    search: ['smartwatch', 'relogio inteligente'],
+  },
+  {
+    re: /\b(whey|prote[ií]na|whey protein)\b/i,
+    vocab: ['whey', 'proteina', 'protein'],
+    search: ['whey protein', 'proteina'],
+  },
+  {
+    re: /\b(cadeira|cadeira gamer)\b/i,
+    vocab: ['cadeira', 'cadeira gamer', 'cadeira escritorio'],
+    search: ['cadeira gamer', 'cadeira escritorio'],
+  },
+  {
+    re: /\b(tablets?|ipad)\b/i,
+    vocab: ['tablet', 'ipad'],
+    search: ['tablet'],
+  },
+];
+function synGroup(query) {
+  return SYN_GROUPS.find(g => g.re.test(String(query || ''))) || null;
+}
+
+// Verificacao pos-busca: com grupo de sinonimos, o produto e "exato"
+// se bater QUALQUER termo do vocabulario (console vale p/ "video
+// game"). Sem grupo, TODOS os termos da busca precisam bater.
+function verifyProductMatch(p, kws, query) {
   const title = fold(p.title);
   const cat = fold(p.category || '');
   const catTerms = CAT_SYNONYMS[cat] || [];
-  return kws.every(k =>
-    wordHit(title, k) ||
-    wordHit(cat, k) ||
-    catTerms.includes(k) ||
-    catTerms.includes(k.replace(/s$/, ''))
-  );
+  const hit = (term) =>
+    term.includes(' ')
+      ? title.includes(term) || cat.includes(term)
+      : wordHit(title, term) || wordHit(cat, term) ||
+        catTerms.includes(term) || catTerms.includes(term.replace(/s$/, ''));
+  const group = synGroup(query);
+  if (group) return group.vocab.some(hit);
+  if (!kws.length) return true;
+  return kws.every(hit);
 }
 
 async function searchProducts(q) {
@@ -183,12 +248,18 @@ async function catalogContext(query) {
   if (q.length < 3) return { context: '', items: [], related: [] };
   const kws = keywords(q);
   const singles = [...kws].sort((a, b) => b.length - a.length).slice(0, 3);
-  const tries = [q, kws.join(' '), ...singles].filter((v, i, a) => v && a.indexOf(v) === i);
+  // Jogo de sinonimos: "video game" tambem busca "console",
+  // "playstation"... — consoles entram no resultado junto com jogos.
+  const group = synGroup(q);
+  const tries = [
+    q, ...(group ? group.search : []), kws.join(' '), ...singles,
+  ].filter((v, i, a) => v && a.indexOf(v) === i);
   const results = await Promise.all(
     tries.map(t => searchProducts(t).catch(() => ({ products: [], suggestions: [] })))
   );
-  // products = match forte (100% relevante); suggestions = relacionados
-  // (so entram se NAO houver match forte — exibidos como sugestao)
+  // Merge round-robin: cada variante/sinonimo contribui 1 item por
+  // rodada — nenhum termo domina o top-3 e consoles aparecem junto
+  // com jogos quando o usuario pede "video game".
   const seen = new Set();
   const items = [];
   const related = [];
@@ -197,10 +268,27 @@ async function catalogContext(query) {
     seen.add(p.id);
     cap.push(p);
   };
-  for (const r of results) {
-    for (const p of r.products.slice(0, 3)) push(p, items);
-    for (const p of r.suggestions.slice(0, 2)) push(p, related);
-    if (items.length >= 6) break;
+  const prodPools = results.map(r => r.products.slice(0, 3));
+  const relPools = results.map(r => r.suggestions.slice(0, 2));
+  let progressed = true;
+  while (items.length < 6 && progressed) {
+    progressed = false;
+    for (const pool of prodPools) {
+      const p = pool.shift();
+      if (!p) continue;
+      progressed = true;
+      push(p, items);
+    }
+  }
+  progressed = true;
+  while (related.length < 6 && progressed) {
+    progressed = false;
+    for (const pool of relPools) {
+      const p = pool.shift();
+      if (!p) continue;
+      progressed = true;
+      push(p, related);
+    }
   }
   log(`catalogo "${q}": ${items.length} fortes, ${related.length} relacionados`);
   if (!items.length && !related.length) return { context: '', items: [], related: [] };
@@ -211,7 +299,7 @@ async function catalogContext(query) {
   const verified = [];
   const demoted = [];
   for (const p of items) {
-    (verifyProductMatch(p, kws) ? verified : demoted).push(p);
+    (verifyProductMatch(p, kws, q) ? verified : demoted).push(p);
   }
   if (demoted.length) {
     log(`catalogo "${q}": ${demoted.length} rebaixado(s) p/ relacionado`);
