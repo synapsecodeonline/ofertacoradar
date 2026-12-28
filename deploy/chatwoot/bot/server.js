@@ -498,7 +498,11 @@ function offerPickerItems(items) {
 async function sendOfferPicker(displayId, items) {
   const opts = offerPickerItems(items);
   if (!opts.length) return;
-  await postInteractive(displayId, 'Toque em uma oferta para ver os detalhes:', opts);
+  // O corpo lista as MESMAS opcoes em texto ("1) Nome") — assim o
+  // cliente ve as opcoes mesmo sem tocar no botao, e pode responder
+  // "1" / "1)" digitado que cai no mesmo intent PICK_RE.
+  const lines = opts.map(o => o.title).join('\n');
+  await postInteractive(displayId, `Escolha uma oferta:\n\n${lines}`, opts);
 }
 
 function rememberOffers(displayId, items) {
@@ -517,30 +521,19 @@ const MENU_ITEMS = [
   { title: '🙋 Falar com humano', value: 'menu_human' },
 ];
 
-// Menu principal — botoes reais no WhatsApp, lista numerada nos demais.
+// Menu principal — botoes do Business API no WhatsApp, e o MESMO
+// menu numerado em texto dentro do corpo (opcoes visiveis sempre).
+const MENU_LINES = '1️⃣ Ofertas do dia\n2️⃣ Buscar produto\n3️⃣ Falar com humano';
 async function sendMainMenu(displayId, wa, firstContact) {
   const hello = firstContact
-    ? 'Oi! Sou a assistente do Ofertaço Radar 😊 Me diz o que você procura ou toca numa opção:'
-    : 'Claro! Em que posso ajudar? Toque numa opção ou me diga o que procura:';
+    ? 'Oi! Sou a assistente do Ofertaço Radar 😊 Me diz o que você procura ou escolha uma opção:'
+    : 'Claro! Em que posso ajudar? Escolha uma opção ou me diga o que procura:';
+  const body = `${hello}\n\n${MENU_LINES}`;
   if (wa) {
-    const ok = await postInteractive(displayId, hello, MENU_ITEMS);
-    if (!ok) {
-      await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-        body: JSON.stringify({
-          content: `${hello}\n1️⃣ Ver ofertas do dia\n2️⃣ Buscar um produto\n3️⃣ Falar com atendente`,
-        }),
-      }).catch(() => {});
-    }
+    const ok = await postInteractive(displayId, body, MENU_ITEMS);
+    if (!ok) await postTextReply(displayId, body).catch(() => {});
   } else {
-    await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-      body: JSON.stringify({
-        content: `${hello}\n1️⃣ Ver ofertas do dia\n2️⃣ Buscar um produto\n3️⃣ Falar com atendente`,
-      }),
-    }).catch(() => {});
+    await postTextReply(displayId, body).catch(() => {});
   }
 }
 
@@ -597,6 +590,8 @@ async function sendSingleOffer(displayId, wa, item) {
   } else {
     await postTextReply(displayId, reply);
   }
+  // Fecha o ciclo com as opcoes de proximo passo (botoes + texto).
+  if (wa) await sendMainMenu(displayId, true, false).catch(() => {});
 }
 
 // Intents deterministicos — retornam true se responderam.
@@ -607,8 +602,8 @@ const ASK_PRODUCT_RE = /^(buscar produto|quero buscar|procurar|o que (voc[êe]|v
 // So dispara quando a msg INTEIRA e pedido de ofertas — "ofertas de
 // fone bluetooth" tem que cair na busca de produto, nao no top geral.
 const DEALS_RE = /^(?:(?:ver|quero ver|mostrar?|me mostra|me mande?|quero|tem|quais sao|quais são)\s+)?(?:(?:as|umas|melhores?|top)\s+)?(?:ofertas?|promo(ç|c)(õ|o)es|descontos?|melhores pre[çc]os|black ?friday)(?:\s+(?:do dia|de hoje|agora|da semana))?[\s!.?]*$/i;
-// "Oferta 2"/"produto 1" OU o formato do seletor "2) Nome do produto".
-const PICK_RE = /\b(?:oferta|item|produto|op[çc][ãa]o)\s*#?\s*(\d{1,2})\b|^\s*(\d{1,2})\s*[).-]/i;
+// "Oferta 2"/"produto 1" OU o formato do seletor "2) Nome" / "2" sozinho.
+const PICK_RE = /\b(?:oferta|item|produto|op[çc][ãa]o)\s*#?\s*(\d{1,2})\b|^\s*(\d{1,2})\s*(?:[).-]\s*|\s*$)/i;
 
 // FAQ — respostas curtas e precisas p/ duvidas comuns (roda DEPOIS da
 // busca no catalogo: se achou produto, produto ganha).
@@ -620,9 +615,12 @@ const FAQ = [
   { re: /\bhor[áa]rio|funciona|como funciona/i, text: 'O Ofertaço Radar funciona 24h: você busca a oferta, clica e é direcionado à loja parceira para concluir a compra. A gente responde por aqui no chat e no WhatsApp.' },
 ];
 
-// Normaliza p/ matching: tira emojis/pontuacao inicial e minuscula.
+// Normaliza p/ matching: tira emojis/pontuacao inicial, keycaps
+// ("2️⃣" de lista copiada) e minuscula. Digitos comuns ("2) oferta")
+// sao preservados — sao o intent PICK_RE.
 function normText(s) {
   return String(s || '')
+    .replace(/\d\uFE0F?\u20E3/g, '') // keycap "2️⃣"
     .replace(/^[^\p{L}\p{N}]+/u, '')
     .trim();
 }
@@ -640,10 +638,12 @@ async function deterministicReply(displayId, wa, rawText, userMsgCount) {
   const pick = low.match(PICK_RE);
   if (pick) {
     const num = Number(pick[1] || pick[2]);
+    const bare = !pick[1]; // formato "2) ..."/"2" — exige conferir o titulo
+    const tail = bare ? low.slice(pick[0].length).trim() : '';
     // "2) alguma coisa" solto (sem lista anterior) e texto normal,
     // nao escolha de oferta — so "oferta/item/produto N" forca busca.
     let items = recallOffers(displayId);
-    if (!pick[1] && !items) return false;
+    if (bare && !items) return false;
     if (!items) {
       try {
         const r = await fetch(`${SITE_URL}/api/deals`, { signal: AbortSignal.timeout(15000) });
@@ -651,7 +651,20 @@ async function deterministicReply(displayId, wa, rawText, userMsgCount) {
       } catch { items = []; }
     }
     const item = items[num - 1];
-    if (item) { await sendSingleOffer(displayId, wa, item); return true; }
+    if (item) {
+      // Pick "nu" ("2. ja paguei") so vale se o texto seguinte lembrar
+      // o titulo do item — senao e frase normal com numero.
+      if (bare && tail) {
+        const ft = fold(item.title);
+        const tt = fold(tail).slice(0, 14);
+        const ok = tt.length >= 3 && (ft.startsWith(tt) || ft.includes(tt));
+        if (!ok) return false;
+      }
+      await sendSingleOffer(displayId, wa, item);
+      return true;
+    }
+    // Numero solto fora da faixa ("100", "7") nao e escolha de oferta.
+    if (bare && (num < 1 || num > items.length)) return false;
     await postTextReply(displayId, 'Essa opção expirou. Me fala de novo o que você procura que eu busco!');
     return true;
   }
@@ -831,6 +844,9 @@ async function handleIncoming(payload) {
     if (wa && pickerItems.length) {
       rememberOffers(displayId, pickerItems);
       await sendOfferPicker(displayId, pickerItems).catch(() => {});
+    } else if (wa && noCatalog) {
+      // Nao achou nada (ou foi FAQ): fecha com o menu de opcoes.
+      await sendMainMenu(displayId, true, false).catch(() => {});
     }
 
     // Conversa nova do widget nasce "pending" e fica invisivel no filtro
