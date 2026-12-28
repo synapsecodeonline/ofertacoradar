@@ -38,7 +38,9 @@ export async function GET(request: NextRequest) {
     });
     return back(true, token.username ? `@${token.username}` : undefined);
   } catch (e) {
-    return back(false, String(e instanceof Error ? e.message : e).slice(0, 120));
+    const msg = String(e instanceof Error ? e.message : e);
+    console.error("[tt-auth] exchange falhou:", msg);
+    return back(false, msg.slice(0, 300));
   }
 }
 
