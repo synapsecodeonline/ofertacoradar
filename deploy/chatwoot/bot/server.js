@@ -11,7 +11,7 @@ const BOT_TOKEN = process.env.CHATWOOT_BOT_TOKEN || CW_TOKEN; // token do agent 
 const ACCOUNT_ID = process.env.CHATWOOT_ACCOUNT_ID || '1';
 const BOT_SECRET = process.env.CHATWOOT_BOT_SECRET || '';
 const OR_KEY = process.env.OPENROUTER_API_KEY || '';
-const OR_MODEL = process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free';
+const OR_MODEL = process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-super-vl:free';
 const SITE_URL = (process.env.SITE_URL || 'https://ofertacoradar.com.br').replace(/\/$/, '');
 const SITE_CARD_KEY = process.env.SITE_CARD_KEY || ''; // chave p/ /api/card/[id]?key=
 const MAX_HISTORY = 40;
@@ -286,6 +286,7 @@ async function askLLM(history, context = '') {
       messages: [{ role: 'system', content: SYSTEM_PROMPT + context }, ...history],
       max_tokens: 250,
       temperature: 0.4,
+      reasoning: { enabled: false },
     }),
     signal: AbortSignal.timeout(90000),
   });

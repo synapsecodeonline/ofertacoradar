@@ -61510,7 +61510,7 @@
     }
   },
   {
-    "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "id": "nvidia/nemotron-3.5-super-vl:free",
     "name": "Nemotron 3 Ultra (OpenRouter)",
     "provider": "openai",
     "family": null,

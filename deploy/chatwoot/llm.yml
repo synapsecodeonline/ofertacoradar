@@ -67,7 +67,7 @@ models:
     provider: openai
     display_name: 'Text Embedding 3 Small'
     credit_multiplier: 1
-  'nvidia/nemotron-3-ultra-550b-a55b:free':
+  'nvidia/nemotron-3.5-super-vl:free':
     provider: openai
     display_name: 'Nemotron 3 Ultra (OpenRouter)'
     credit_multiplier: 1
@@ -76,19 +76,19 @@ features:
   conversation_completion:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
         gpt-5.1,
         gpt-5.2,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
     internal: true
   editor:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-4.1-nano,
         gpt-5-mini,
@@ -99,11 +99,11 @@ features:
         gemini-3-flash,
         gemini-3-pro,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   assistant:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
@@ -114,11 +114,11 @@ features:
         gemini-3-flash,
         gemini-3-pro,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   copilot:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
@@ -129,22 +129,22 @@ features:
         gemini-3-flash,
         gemini-3-pro,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   label_suggestion:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-nano,
         gpt-4.1-mini,
         gpt-5-mini,
         gemini-3-flash,
         claude-haiku-4.5,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   document_faq_generation:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
@@ -155,11 +155,11 @@ features:
         gemini-3-flash,
         gemini-3-pro,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   conversation_faq_generation:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
@@ -170,11 +170,11 @@ features:
         gemini-3-flash,
         gemini-3-pro,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   conversation_faq_matching:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
@@ -185,22 +185,22 @@ features:
         gemini-3-flash,
         gemini-3-pro,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   pdf_faq_generation:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
         gpt-5.1,
         gpt-5.2,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   help_center_article_generation:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-4.1,
@@ -211,27 +211,27 @@ features:
         gemini-3-flash,
         gemini-3-pro,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   onboarding_content_generation:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1,
         gpt-4.1-mini,
         gpt-5-mini,
         gpt-5.1,
         gpt-5.2,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   help_center_query_translation:
     models:
       [
-        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'nvidia/nemotron-3.5-super-vl:free',
         gpt-4.1-nano,
         gpt-4.1-mini,
         gpt-5-mini,
       ]
-    default: 'nvidia/nemotron-3-ultra-550b-a55b:free'
+    default: 'nvidia/nemotron-3.5-super-vl:free'
   audio_transcription:
     models: [gpt-4o-mini-transcribe, whisper-1]
     default: gpt-4o-mini-transcribe
