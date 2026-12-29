@@ -855,12 +855,26 @@ async function handleIncoming(payload) {
   const channel = await channelOf(displayId, conv);
   const wa = isWhatsApp(channel);
   const userMsgCount = chat.filter(m => m.role === 'user').length;
-  const text = normText(last.content);
-  const low = text.toLowerCase();
+  let text = normText(last.content);
+  let low = text.toLowerCase();
+  // Se o canal devolver o `value` do botao interativo em vez do titulo,
+  // traduz p/ texto equivalente antes dos intents.
+  const VALUE_MAP = {
+    menu_deals: 'ofertas do dia',
+    menu_search: 'buscar produto',
+    menu_cats: 'ver categorias',
+    menu_human: 'quero falar com atendente humano',
+  };
+  if (VALUE_MAP[low]) { text = VALUE_MAP[low]; low = text; }
+  const catSlug = low.match(/^cat:([a-z-]+)$/);
+  if (catSlug) {
+    const c = CATEGORIES.find(x => x.slug === catSlug[1]);
+    if (c) { text = c.name; low = text.toLowerCase(); }
+  }
   const state = recallState(displayId);
 
   // 1) Escalação humana — sempre primeiro.
-  if (HUMAN_INTENT.test(last.content || '')) {
+  if (HUMAN_INTENT.test(last.content || '') || HUMAN_INTENT.test(low)) {
     log(`conv ${displayId}: intenção humana -> escala`);
     const humanReply = formatFor(channel, HUMAN_REPLY);
     await postReplyWithImages(displayId, humanReply, []).catch(async () => {
