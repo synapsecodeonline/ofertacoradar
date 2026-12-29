@@ -140,9 +140,15 @@ const CAT_SYNONYMS = {
 // /api/search trazer consoles quando pedem "video game", etc.
 const SYN_GROUPS = [
   {
-    re: /\b(video ?games?|videogames?|games?|jogos?|console|playstation|ps[45]|xbox|nintendo)\b/i,
-    vocab: ['video game', 'videogame', 'game', 'games', 'jogo', 'jogos', 'console', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
-    search: ['console', 'playstation', 'xbox', 'jogo videogame'],
+    re: /\b(video ?games?|videogames?|games?|jogos?|console|consola|playstation|ps[45]|xbox|nintendo)\b/i,
+    vocab: ['video game', 'videogame', 'game', 'games', 'jogo', 'jogos', 'console', 'consola', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
+    // hardware = termos que indicam o CONSOLE em si — dao bonus no
+    // ranking ("video game" quer console primeiro, nao so jogo).
+    hardware: ['console', 'consola'],
+    // Queries extras — trazem o console de verdade, nao so jogo.
+    // AND por marca pega consoles; termos soltos cobrem variacoes
+    // ("consola sony", "ps5" sem a palavra console no titulo).
+    search: ['console playstation', 'console xbox', 'console nintendo', 'consola sony', 'playstation', 'xbox', 'ps5', 'jogo videogame'],
   },
   {
     re: /\b(celular|smartphones?|telefones?|iphone|galaxy|xiaomi|motorola|android)\b/i,
@@ -212,10 +218,12 @@ function verifyProductMatch(p, kws, query) {
   return kws.every(hit);
 }
 
-// Score de relevancia: com grupo de sinonimos conta quantos termos do
-// vocabulario batem (console "Console PlayStation 5"=3 > jogo "PS5"=1,
-// entao o console procurado vem primeiro); sem grupo, quantos termos
-// da busca batem no titulo/categoria.
+// Score de relevancia em 3 camadas:
+//  1. termos EXATOS da busca do usuario (peso 10) — "playstation"
+//     ranqueia produto PlayStation acima de Nintendo Switch;
+//  2. vocabulario do grupo de sinonimos (peso 1);
+//  3. bonus de hardware do grupo (console/consola, peso 3) — "video
+//     game" traz console antes de jogo.
 function matchScore(p, kws, query) {
   const title = fold(p.title);
   const cat = fold(p.category || '');
@@ -224,8 +232,11 @@ function matchScore(p, kws, query) {
       ? title.includes(term) || cat.includes(term)
       : wordHit(title, term) || wordHit(cat, term);
   const group = synGroup(query);
-  const terms = group ? group.vocab : kws;
-  return terms.reduce((n, t) => n + (hit(t) ? 1 : 0), 0);
+  const exact = kws.reduce((n, t) => n + (hit(t) ? 1 : 0), 0) * 10;
+  if (!group) return exact;
+  const vocab = group.vocab.reduce((n, t) => n + (hit(t) ? 1 : 0), 0);
+  const hw = (group.hardware || []).reduce((n, t) => n + (hit(t) ? 1 : 0), 0) * 3;
+  return exact + vocab + hw;
 }
 
 async function searchProducts(q) {
