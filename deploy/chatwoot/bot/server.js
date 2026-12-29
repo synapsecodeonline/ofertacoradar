@@ -773,7 +773,7 @@ async function actionProductSearch(displayId, channel, query) {
 }
 
 // ---------- LLM (pergunta aberta) ----------
-async function askLLM(displayId, channel) {
+async function askLLM(displayId, channel, extraCtx = '') {
   // Monta historico da conversa + estado atual (ofertas ja mostradas)
   // pra LLM responder follow-ups com contexto real.
   const messages = await getMessages(displayId).catch(() => []);
@@ -796,7 +796,7 @@ async function askLLM(displayId, channel) {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OR_KEY}` },
     body: JSON.stringify({
       model: OR_MODEL,
-      messages: [{ role: 'system', content: SYSTEM_PROMPT + waHint + stateCtx }, ...chat],
+      messages: [{ role: 'system', content: SYSTEM_PROMPT + waHint + stateCtx + extraCtx }, ...chat],
       max_tokens: 250,
       temperature: 0.4,
       reasoning: { enabled: false },
@@ -876,6 +876,79 @@ function humanReplyText() {
   return `Claro! Já transferi sua conversa para ${who}, que vai continuar o atendimento por aqui mesmo. 🙂 Em instantes ele te responde.`;
 }
 
+// ---------- Copilot caseiro ----------
+// Quando a conversa esta com humano, o bot nao responde ao cliente,
+// mas deixa uma NOTA PRIVADA com sugestao de resposta gerada por IA
+// (catalogo real + historico). So o atendente ve — ele decide se usa.
+const assistCooldown = new Map(); // displayId -> ts
+const ASSIST_COOLDOWN = 90 * 1000;
+
+async function aiAssistNote(displayId, channel, query) {
+  const now = Date.now();
+  if (now - (assistCooldown.get(displayId) || 0) < ASSIST_COOLDOWN) return;
+  const q = normText(query);
+  // msgs que nao pedem resposta nao geram nota
+  if (q.length < 3 || THANKS_RE.test(q.toLowerCase()) || YES_RE.test(q.toLowerCase())) return;
+  assistCooldown.set(displayId, now);
+  if (assistCooldown.size > 500) assistCooldown.clear();
+
+  let extra = '';
+  if (looksLikeProductQuery(query)) {
+    const found = await catalogContext(query).catch(() => null);
+    if (found?.context) extra = found.context;
+  }
+  const draft = await askLLM(displayId, channel, extra).catch(() => '');
+  if (!draft) return;
+  const note = `🤖 *Sugestão da IA* — use, edite ou ignore.\n\n${draft}`;
+  const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
+    body: JSON.stringify({ content: note, private: true }),
+    signal: AbortSignal.timeout(30000),
+  });
+  log(`conv ${displayId}: nota de sugestao IA ${res.ok ? 'postada' : 'HTTP ' + res.status}`);
+}
+
+// Desatribui a conversa (volta pro bot / fila geral).
+async function unassignConversation(displayId) {
+  try {
+    const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/assignments`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', api_access_token: CW_TOKEN },
+      signal: AbortSignal.timeout(15000),
+    });
+    log(`conv ${displayId}: unassign -> ${res.status}`);
+    return res.ok;
+  } catch (e) {
+    log(`conv ${displayId}: unassign falhou: ${e.message}`);
+    return false;
+  }
+}
+
+// Varredura: conversa aberta ha mais de BOT_RESUME_HOURS sem nenhuma
+// atividade e atribuida a humano -> devolve pro bot (proximo msg do
+// cliente ja e atendida pela IA).
+const RESUME_MS = Math.max(0.25, Number(process.env.BOT_RESUME_HOURS || 2)) * 3600 * 1000;
+async function sweepHumanConversations() {
+  try {
+    const data = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations?status=open&assignee_type=User`);
+    const list = data?.data?.payload || data?.payload || [];
+    const now = Date.now() / 1000;
+    for (const c of list) {
+      const a = c?.meta?.assignee;
+      if (!a?.id || c?.meta?.assignee_type === 'AgentBot') continue;
+      const ts = c.last_activity_at || c.timestamp || 0;
+      const idleH = (now - ts) / 3600;
+      if (idleH * 3600 * 1000 > RESUME_MS) {
+        log(`sweep: conv ${c.id} parada ha ${idleH.toFixed(1)}h com ${a.name} -> devolve pro bot`);
+        await unassignConversation(c.id);
+      }
+    }
+  } catch (e) {
+    log('sweep ERRO:', e.message);
+  }
+}
+
 // ---------- Handler principal ----------
 async function handleIncoming(payload) {
   const conv = payload.conversation || {};
@@ -902,9 +975,19 @@ async function handleIncoming(payload) {
     if (full && typeof full === 'object') convInfo = { ...conv, ...full };
   } catch { /* payload do webhook ja tem o suficiente */ }
   const assigneeId = convInfo.assignee_id ?? convInfo.meta?.assignee?.id ?? null;
-  if (assigneeId) {
-    log(`conv ${displayId}: atribuida a humano (assignee ${assigneeId}), bot em silencio`);
+  const assigneeType = convInfo.assignee_type ?? convInfo.meta?.assignee_type ?? null;
+  // So silencia quando o dono e HUMANO (User). AgentBot somos nos mesmos.
+  const humanAssigned = !!assigneeId && assigneeType !== 'AgentBot';
+  if (humanAssigned && convInfo.status !== 'resolved') {
+    log(`conv ${displayId}: atribuida a humano (${assigneeType} ${assigneeId}), bot em silencio + nota IA`);
+    const ch = await channelOf(displayId, convInfo).catch(() => '');
+    await aiAssistNote(displayId, ch, last.content).catch(() => {});
     return;
+  }
+  if (humanAssigned && convInfo.status === 'resolved') {
+    // Conversa resolvida pelo humano: devolve pro bot e atende de novo.
+    log(`conv ${displayId}: resolvida com humano -> devolve pro bot`);
+    await unassignConversation(displayId);
   }
 
   const channel = await channelOf(displayId, convInfo);
@@ -1182,6 +1265,7 @@ async function syncAgentBot() {
       });
       log(`sync: inbox ${inbox.id} (${inbox.name}) -> ${res.status}`);
     }
+    await sweepHumanConversations();
   } catch (e) {
     log('sync ERRO:', e.message);
   }
