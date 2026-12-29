@@ -1,6 +1,9 @@
-// Auto-atendente do Chatwoot — responde mensagens recebidas via OpenRouter.
-// Recebe webhooks do Agent Bot (message_created), chama a LLM e responde
-// como o bot na conversa. Node puro, sem dependências.
+// Auto-atendente do Chatwoot — Ofertaço Radar.
+// Máquina de diálogo própria: intents determinísticos + estado por
+// conversa + catálogo real do site (/api/search, /api/deals) + LLM só
+// para pergunta aberta. WhatsApp ganha menu/botões interativos; os
+// demais canais recebem as mesmas opções em texto numerado.
+// Node puro, sem dependências.
 const http = require('http');
 const crypto = require('crypto');
 
@@ -34,29 +37,39 @@ Como atender:
 - NÃO use emojis em excesso, no máximo 1 por mensagem, e só quando natural.
 - Se não houver produtos no contexto e a dúvida for sobre oferta/produto, diga que vai verificar e ofereça falar com a equipe.`;
 
-// Intenções que exigem atendimento humano — o bot responde avisando a
-// transferência e atribui a conversa ao time "Atendimento Humano".
+// Intenções que exigem atendimento humano.
 const HUMAN_INTENT = /\b(humano|atendente|pessoa real|falar com (alguém|alguem|pessoa|atendente)|atendimento humano|reclama(ç|c)(ã|a)o|processo|advogad[oa]|procon|reembolso|chargeback|cancelar (minha )?(compra|pedido)|golpe|fraude|me roubaram|me enganaram|raiva|pessimo|péssimo)\b/i;
 
+// ---------- Estado ----------
 const seen = new Set();
 const MAX_SEEN = 5000;
 
-// inboxId -> channel_type ('Channel::Whatsapp', 'Channel::WebWidget'...)
-// preenchido pelo syncAgentBot; conversa -> inbox via CONV_INBOX.
+// inboxId -> channel_type; displayId -> inboxId (cache).
 const INBOX_CHANNEL = new Map();
 const CONV_INBOX = new Map();
 const CONV_INBOX_MAX = 5000;
 
-// Ultimas ofertas mostradas por conversa — alimenta o intent "oferta N"
-// (toque no botao/lista interativa do WhatsApp volta como texto).
-const lastOffers = new Map(); // displayId -> { items, ts }
-const LAST_OFFERS_TTL = 15 * 60 * 1000;
-const LAST_OFFERS_MAX = 1000;
+// Estado do diálogo por conversa — o que foi buscado/mostrado,
+// pra follow-ups ("mais barato", "outro", "pra presente").
+const convState = new Map(); // displayId -> { q, cat, items, related, kind, ts }
+const STATE_TTL = 30 * 60 * 1000;
+const STATE_MAX = 800;
+
+function rememberState(displayId, s) {
+  if (convState.size > STATE_MAX) convState.clear();
+  convState.set(displayId, { ...s, ts: Date.now() });
+}
+function recallState(displayId) {
+  const e = convState.get(displayId);
+  if (!e || Date.now() - e.ts > STATE_TTL) return null;
+  return e;
+}
 
 function log(...args) {
   console.log(new Date().toISOString(), ...args);
 }
 
+// ---------- Infra Chatwoot ----------
 function verifySignature(headers, rawBody) {
   if (!BOT_SECRET) return true;
   const sig = headers['x-chatwoot-signature'] || '';
@@ -84,9 +97,6 @@ async function cwFetch(path, options = {}) {
   try { return JSON.parse(text); } catch { return {}; }
 }
 
-// Acende/apaga o "digitando..." que o widget mostra pro cliente.
-// Usa o token de USUARIO (CW_TOKEN) — o endpoint toggle_typing_status
-// exige usuário autenticado, o token do agent bot não tem permissão.
 async function setTyping(displayId, on) {
   try {
     await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_typing_status`, {
@@ -103,10 +113,132 @@ async function getMessages(displayId) {
   return Array.isArray(data) ? data : (data.payload || data.messages || []);
 }
 
-// Stopwords PT + termos de intencao ("barata", "oferta") — a busca
-// usa AND entre termos, entao essas palavras derrubariam o match.
+async function postTextReply(displayId, content) {
+  return fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
+    body: JSON.stringify({ content }),
+    signal: AbortSignal.timeout(30000),
+  });
+}
+
+// POST multipart/form-data com content + N attachments (sem deps).
+async function postReplyWithImages(displayId, reply, images) {
+  const boundary = '----bot' + crypto.randomBytes(12).toString('hex');
+  const enc = new TextEncoder();
+  let head = enc.encode(
+    `--${boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\n${reply}\r\n`
+  );
+  const parts = [head];
+  for (const image of images) {
+    parts.push(enc.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="attachments[]"; filename="${image.name}"\r\nContent-Type: ${image.ct}\r\n\r\n`
+    ));
+    parts.push(image.buf);
+    parts.push(enc.encode('\r\n'));
+  }
+  parts.push(enc.encode(`--${boundary}--\r\n`));
+  const body = Buffer.concat(parts);
+  const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      api_access_token: BOT_TOKEN,
+    },
+    body,
+    signal: AbortSignal.timeout(30000),
+  });
+  return res;
+}
+
+// Mensagem interativa (botoes se <=3 itens, lista se >3) — Chatwoot
+// converte p/ interactive do WhatsApp quando a inbox e WhatsApp.
+async function postInteractive(displayId, content, items) {
+  try {
+    const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
+      body: JSON.stringify({
+        content,
+        content_type: 'input_select',
+        content_attributes: { items },
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) log(`conv ${displayId}: interactive HTTP ${res.status}: ${(await res.text()).slice(0, 150)}`);
+    return res.ok;
+  } catch (e) {
+    log(`conv ${displayId}: interactive falhou: ${e.message}`);
+    return false;
+  }
+}
+
+// ---------- Canal ----------
+async function channelOf(displayId, conv) {
+  let inboxId = conv?.inbox_id ?? conv?.inbox?.id ?? null;
+  if (!inboxId && CONV_INBOX.has(displayId)) inboxId = CONV_INBOX.get(displayId);
+  if (!inboxId) {
+    try {
+      const c = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}`);
+      inboxId = c?.inbox_id ?? null;
+    } catch { /* segue sem canal */ }
+  }
+  if (inboxId) {
+    if (CONV_INBOX.size > CONV_INBOX_MAX) CONV_INBOX.clear();
+    CONV_INBOX.set(displayId, inboxId);
+    return INBOX_CHANNEL.get(inboxId) || '';
+  }
+  return '';
+}
+const isWhatsApp = (ch) => /whatsapp/i.test(ch || '');
+
+function formatFor(channel, text) {
+  if (!isWhatsApp(channel)) return text;
+  return String(text)
+    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2')
+    .trim();
+}
+
+// Titulo de botao/lista do WhatsApp: reply buttons <=20 chars, list
+// rows <=24. Usamos 20 p/ servir nos dois. Corta em fronteira de
+// palavra e tira emoji (que conta dobro na contagem do WhatsApp).
+function shortTitle(title, max = 20) {
+  const clean = String(title || '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2B00}-\u{2BFF}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  let s = (clean || 'Oferta').slice(0, max);
+  const sp = s.lastIndexOf(' ');
+  if (sp > max * 0.5) s = s.slice(0, sp);
+  s = s.replace(/[\s\-–—:;,.&]+$/u, '');
+  return s || 'Oferta';
+}
+
+// ---------- Site client ----------
+async function apiSearch(q, opts = {}) {
+  const p = new URLSearchParams();
+  if (q) p.set('q', q.slice(0, 120));
+  if (opts.categoria) p.set('categoria', opts.categoria);
+  if (opts.max) p.set('max', String(opts.max));
+  if (opts.sort) p.set('sort', opts.sort);
+  const res = await fetch(`${SITE_URL}/api/search?${p}`, { signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new Error(`search HTTP ${res.status}`);
+  const data = await res.json();
+  return { products: data.products || [], suggestions: data.suggestions || [] };
+}
+
+async function fetchDeals() {
+  const res = await fetch(`${SITE_URL}/api/deals`, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) return { products: [] };
+  return res.json();
+}
+
+// ---------- NLP / catalogo ----------
 const STOP = new Set((
-  'a o as os um uma uns umas de do da dos das em no na nos nas por pra para com sem sob sobre ate entre que qual quais como onde quando porque tem tem sao é eh ser estar esta estao ter ha mais menos muito pouco todo toda todos todas outro outra outros outras ja ainda so melhor pior quanto quantos quantas pode podem voce vcs seu sua seus suas meu minha este esta esse essa isso isto aquele aquela gostaria queria quero saber sobre existe vende achou achei procurando buscar busca oferta ofertas preco barato barata baratos baratas promocao desconto cupom vender voces custa custam vale valem blz pf ai aqui agora hoje ola oi opa pro la'.split(' ')
+  'a o as os um uma uns umas de do da dos das em no na nos nas por pra para com sem sob sobre ate entre que qual quais como onde quando porque tem tem sao é eh ser estar esta estao ter ha mais menos muito pouco todo toda todos todas outro outra outros outras ja ainda so melhor pior quanto quantos quantas pode podem voce vcs seu sua seus suas meu minha este esta esse essa isso isto aquele aquela gostaria queria quero saber sobre existe vende achou achei procurando buscar busca oferta ofertas preco barato barata baratos baratas promocao desconto cupom vender voces custa custam vale valem blz pf ai aqui agora hoje ola oi opa pro la ver mostra mandar'.split(' ')
 ));
 
 function keywords(q) {
@@ -118,8 +250,6 @@ function keywords(q) {
     .slice(0, 5);
 }
 
-// Match por PALAVRA inteira no titulo/categoria — substring pura
-// deixava "Gamer" casar com "game" e "video" em descricao qualquer.
 function fold(s) {
   return String(s || '').toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -129,25 +259,19 @@ function wordHit(haystack, term) {
   const re = new RegExp(`(^|[^a-z0-9])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?([^a-z0-9]|$)`);
   return re.test(haystack);
 }
-// Sinonimos de categoria: "video game" precisa casar console cuja
-// categoria e "games" mesmo sem a palavra "video" no titulo.
+
 const CAT_SYNONYMS = {
-  games: ['game', 'games', 'jogo', 'jogos', 'videogame', 'video', 'videogames', 'console', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
+  games: ['game', 'games', 'jogo', 'jogos', 'videogame', 'video', 'videogames', 'console', 'consola', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
 };
-// JOGO DE SINONIMOS — intencao do usuario -> vocabulario equivalente.
-// re: detecta a intencao na mensagem; vocab: termos que provam que o
-// produto e do grupo (match exato); search: queries extras p/ o
-// /api/search trazer consoles quando pedem "video game", etc.
+
+// JOGO DE SINONIMOS — intencao -> vocabulario equivalente.
+// re: detecta; vocab: prova de match exato; hardware: bonus de
+// console; search: queries extras pro /api/search.
 const SYN_GROUPS = [
   {
     re: /\b(video ?games?|videogames?|games?|jogos?|console|consola|playstation|ps[45]|xbox|nintendo)\b/i,
     vocab: ['video game', 'videogame', 'game', 'games', 'jogo', 'jogos', 'console', 'consola', 'playstation', 'xbox', 'nintendo', 'ps4', 'ps5'],
-    // hardware = termos que indicam o CONSOLE em si — dao bonus no
-    // ranking ("video game" quer console primeiro, nao so jogo).
     hardware: ['console', 'consola'],
-    // Queries extras — trazem o console de verdade, nao so jogo.
-    // AND por marca pega consoles; termos soltos cobrem variacoes
-    // ("consola sony", "ps5" sem a palavra console no titulo).
     search: ['console playstation', 'console xbox', 'console nintendo', 'consola sony', 'playstation', 'xbox', 'ps5', 'jogo videogame'],
   },
   {
@@ -200,9 +324,6 @@ function synGroup(query) {
   return SYN_GROUPS.find(g => g.re.test(String(query || ''))) || null;
 }
 
-// Verificacao pos-busca: com grupo de sinonimos, o produto e "exato"
-// se bater QUALQUER termo do vocabulario (console vale p/ "video
-// game"). Sem grupo, TODOS os termos da busca precisam bater.
 function verifyProductMatch(p, kws, query) {
   const title = fold(p.title);
   const cat = fold(p.category || '');
@@ -218,12 +339,8 @@ function verifyProductMatch(p, kws, query) {
   return kws.every(hit);
 }
 
-// Score de relevancia em 3 camadas:
-//  1. termos EXATOS da busca do usuario (peso 10) — "playstation"
-//     ranqueia produto PlayStation acima de Nintendo Switch;
-//  2. vocabulario do grupo de sinonimos (peso 1);
-//  3. bonus de hardware do grupo (console/consola, peso 3) — "video
-//     game" traz console antes de jogo.
+// Score: termos exatos do usuario (x10) > vocabulario do grupo >
+// bonus de hardware (console). O produto procurado vem primeiro.
 function matchScore(p, kws, query) {
   const title = fold(p.title);
   const cat = fold(p.category || '');
@@ -239,60 +356,25 @@ function matchScore(p, kws, query) {
   return exact + vocab + hw;
 }
 
-async function searchProducts(q) {
-  // 1 retry em erro de rede/5xx/429 — o túnel/cloudflare falha
-  // esporadicamente e uma busca vazia derruba o bot pro caminho da LLM.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await fetch(`${SITE_URL}/api/search?q=${encodeURIComponent(q.slice(0, 120))}`, {
-        signal: AbortSignal.timeout(10000),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return { products: data.products || [], suggestions: data.suggestions || [] };
-      }
-      if (res.status !== 429 && res.status < 500) {
-        log(`search "${q}": HTTP ${res.status}`);
-        return { products: [], suggestions: [] };
-      }
-      log(`search "${q}": HTTP ${res.status} (retry)`);
-    } catch (e) {
-      log(`search "${q}": ${e.message} (retry)`);
-    }
-    await new Promise(r => setTimeout(r, 400));
-  }
-  return { products: [], suggestions: [] };
-}
-
-// Busca no catálogo do site (/api/search) — devolve um bloco de
-// contexto p/ a LLM com os produtos encontrados p/ a última msg.
-// Roda TODAS as variantes em paralelo (msg inteira, keywords juntas,
-// cada keyword) e MESCLA os resultados — assim "ar condicionado e
-// celular" traz os dois tipos, nao so o primeiro termo. Cada variante
-// contribui no max 3 itens p/ nenhum termo dominar o contexto.
-async function catalogContext(query) {
+// Busca multi-variante + merge round-robin + verificacao exata + score.
+async function catalogContext(query, opts = {}) {
   const q = String(query || '').trim();
   if (q.length < 3) return { context: '', items: [], related: [] };
   const kws = keywords(q);
   const singles = [...kws].sort((a, b) => b.length - a.length).slice(0, 3);
-  // Jogo de sinonimos: "video game" tambem busca "console",
-  // "playstation"... — consoles entram no resultado junto com jogos.
   const group = synGroup(q);
   const tries = [
     q, ...(group ? group.search : []), kws.join(' '), ...singles,
   ].filter((v, i, a) => v && a.indexOf(v) === i);
   const results = await Promise.all(
-    tries.map(t => searchProducts(t).catch(() => ({ products: [], suggestions: [] })))
+    tries.map(t => apiSearch(t, opts).catch(() => ({ products: [], suggestions: [] })))
   );
-  // Merge round-robin: cada variante/sinonimo contribui 1 item por
-  // rodada — nenhum termo domina o top-3 e consoles aparecem junto
-  // com jogos quando o usuario pede "video game".
-  const seen = new Set();
+  const seenP = new Set();
   const items = [];
   const related = [];
   const push = (p, cap) => {
-    if (seen.has(p.id) || cap.length >= 6) return;
-    seen.add(p.id);
+    if (seenP.has(p.id) || cap.length >= 6) return;
+    seenP.add(p.id);
     cap.push(p);
   };
   const prodPools = results.map(r => r.products.slice(0, 3));
@@ -317,24 +399,16 @@ async function catalogContext(query) {
       push(p, related);
     }
   }
-  log(`catalogo "${q}": ${items.length} fortes, ${related.length} relacionados`);
   if (!items.length && !related.length) return { context: '', items: [], related: [] };
-  // Verificacao pos-busca: item "forte" so fica se TODOS os termos da
-  // busca batem no titulo/categoria como palavra inteira (ou sinonimo
-  // de categoria — "video game" casa console cuja categoria e games).
-  // Caso real: "Tem video game?" trazia headset "Gamer" como forte.
   const verified = [];
   const demoted = [];
   for (const p of items) {
     (verifyProductMatch(p, kws, q) ? verified : demoted).push(p);
   }
   if (demoted.length) {
-    log(`catalogo "${q}": ${demoted.length} rebaixado(s) p/ relacionado`);
+    log(`catalogo "${q}": ${demoted.length} rebaixado(s)`);
     for (const p of demoted) if (related.length < 6 && !related.some(r => r.id === p.id)) related.push(p);
   }
-  // O produto EXATO pesquisado vem primeiro: ordena por quantos
-  // termos do vocabulario batem (estavel — empate mantem a ordem
-  // round-robin das buscas).
   const strongItems = verified
     .map((p, i) => ({ p, i, s: matchScore(p, kws, q) }))
     .sort((a, b) => b.s - a.s || a.i - b.i)
@@ -357,8 +431,55 @@ async function catalogContext(query) {
   };
 }
 
-// Baixa a imagem do produto p/ anexar na resposta (Chatwoot aceita
-// attachments em messages#create via multipart). null = sem imagem.
+// ---------- Categorias (browse) ----------
+// slug = valor de Product.category (contains). Ordem = menu.
+const CATEGORIES = [
+  { name: 'Games & Consoles', slug: 'games', re: /\b(video ?games?|videogames?|games?|jogos?|console|consola|playstation|ps[45]|xbox|nintendo)\b/i },
+  { name: 'Celulares', slug: 'celulares', re: /\b(celular|smartphones?|telefones?|iphone|galaxy|xiaomi|motorola|android)\b/i },
+  { name: 'Informática', slug: 'informatica', re: /\b(notebooks?|laptops?|computadores?|pc gamer|informatica)\b/i },
+  { name: 'TV & Áudio', slug: 'tv-audio', re: /\b(tv|televis[aã]o|smart ?tv|monitores?|soundbar|caixa de som)\b/i },
+  { name: 'Eletrodomésticos', slug: 'eletrodomesticos', re: /\b(eletrodom|geladeira|freezer|lavadora|centrifug|microondas)\b/i },
+  { name: 'Cozinha', slug: 'cozinha', re: /\b(cozinha|fritadeira|panela|utensilio|tabua|garrafa termica)\b/i },
+  { name: 'Casa & Decoração', slug: 'moveis', re: /\b(m[oó]veis?|moveis|decora|guarda-roupa|cama|mesa|rack|sof[aá]|poltrona)\b/i },
+  { name: 'Calçados', slug: 'calcado', re: /\b(calcados?|sapato|t[eê]nis|chinelo|bota|sandalia|scarpin)\b/i },
+  { name: 'Moda', slug: 'moda', re: /\b(moda|roupas?|vestido|blusa|calca|camiseta|moletom|shorts?|jaqueta)\b/i },
+  { name: 'Esporte & Fitness', slug: 'esporte', re: /\b(esporte|fitness|academia|bicicleta|ciclismo|camping|halter|corda)\b/i },
+  { name: 'Brinquedos', slug: 'brinquedos', re: /\b(brinquedos?|action figure|lego|boneca|pel[uú]cia)\b/i },
+  { name: 'Mercado & Alimentos', slug: 'alimentos', re: /\b(mercado|alimentos?|bebidas?|cerveja|vinho|suco|cafe)\b/i },
+];
+const MENU_CATEGORIES = CATEGORIES.slice(0, 10); // lista WA aceita no max 10 rows
+
+// Termos genericos de categoria — browse so quando a busca nao tem
+// nada alem disso ("quero ver jogos" -> categoria; "quero ver iphone"
+// ou "calca jeans" -> busca de produto).
+const GENERIC_KWS = new Set((
+  'jogo jogos game games videogame video console consola playstation xbox nintendo ps4 ps5 celular celulares smartphone telefone notebooks laptop computadores pc tv televisao monitor som audio eletrodomestico geladeira freezer fogao lava loucas lavadora centrifuga microondas cozinha fritadeira panela utensilio moveis movel decoracao cama mesa sofa poltrona rack calcado calcados sapato tenis chinelo bota sandalia moda roupa vestido blusa calca camiseta moletom shorts jaqueta esporte fitness academia bicicleta ciclismo camping brinquedo brinquedos action figure lego boneca mercado alimento alimentos bebida bebidas cerveja vinho suco cafe'.split(' ')
+));
+function isGenericCategoryQuery(text) {
+  const kws = keywords(text);
+  return kws.length > 0 && kws.every(k => GENERIC_KWS.has(k));
+}
+
+function detectCategory(text) {
+  const t = normText(text);
+  const byName = categoryByName(t);
+  if (byName) return byName;
+  return CATEGORIES.find(c => c.re.test(t)) || null;
+}
+
+// Match por NOME de exibicao (toque no menu / digitacao curta):
+// "Games & Consoles", "games", "celulares", "tv audio"...
+function categoryByName(text) {
+  const f = fold(normText(text));
+  if (!f) return null;
+  return CATEGORIES.find(c => {
+    const n = fold(c.name);
+    const first = n.split(' ')[0];
+    return f === n || f === first || (f.length <= 16 && f.split(' ')[0] === first);
+  }) || null;
+}
+
+// ---------- Mídia ----------
 async function fetchProductImage(url) {
   if (!url) return null;
   try {
@@ -378,8 +499,6 @@ async function fetchProductImage(url) {
   }
 }
 
-// Card do produto renderizado pelo site (/api/card/[id]?key=) —
-// PNG 1080x1080 igual ao card do email/site. null se falhar.
 async function fetchCardImage(productId) {
   if (!SITE_CARD_KEY) return null;
   try {
@@ -398,70 +517,277 @@ async function fetchCardImage(productId) {
   }
 }
 
-// POST multipart/form-data com content + N attachments (sem deps).
-async function postReplyWithImages(displayId, reply, images) {
-  const boundary = '----bot' + crypto.randomBytes(12).toString('hex');
-  const enc = new TextEncoder();
-  let head = enc.encode(
-    `--${boundary}\r\nContent-Disposition: form-data; name="content"\r\n\r\n${reply}\r\n`
+// 1 imagem por produto: card do site, fallback foto original.
+async function imagesForItems(items) {
+  const perItem = await Promise.all(
+    items.slice(0, 3).map(async p => {
+      const card = await fetchCardImage(p.id);
+      if (card) return card;
+      return p.imageUrl ? await fetchProductImage(p.imageUrl) : null;
+    })
   );
-  const parts = [head];
-  for (const image of images) {
-    parts.push(enc.encode(
-      `--${boundary}\r\nContent-Disposition: form-data; name="attachments[]"; filename="${image.name}"\r\nContent-Type: ${image.ct}\r\n\r\n`
-    ));
-    parts.push(image.buf);
-    parts.push(enc.encode('\r\n'));
-  }
-  parts.push(enc.encode(`--${boundary}--\r\n`));
-  const body = Buffer.concat(parts);
-  const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': `multipart/form-data; boundary=${boundary}`,
-      api_access_token: BOT_TOKEN,
-    },
-    body,
-    signal: AbortSignal.timeout(30000),
-  });
-  return res;
+  return perItem.filter(Boolean);
 }
 
-// Resposta deterministica quando ha produtos no catalogo — dados
-// 100% reais (titulo/preco/loja/link vem do banco, nao da LLM).
-// A IA so entra quando NAO ha produto (duvida geral).
+// ---------- Compositores de resposta ----------
+function priceLine(p) {
+  const price = p.price != null
+    ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
+    : 'consulte o site';
+  const old = p.oldPrice != null && p.price != null && p.oldPrice > p.price
+    ? ` (era R$ ${Number(p.oldPrice).toFixed(2).replace('.', ',')})`
+    : '';
+  const off = p.discountPct ? ` -${Math.round(p.discountPct)}%` : '';
+  const store = p.merchant ? ` na ${p.merchant}` : '';
+  return `${price}${old}${off}${store}`;
+}
+
 function replyLines(items) {
-  return items.slice(0, 3).map((p, i) => {
-    const price = p.price != null
-      ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
-      : 'consulte o site';
-    const old = p.oldPrice != null && p.price != null && p.oldPrice > p.price
-      ? ` (era R$ ${Number(p.oldPrice).toFixed(2).replace('.', ',')})`
-      : '';
-    const off = p.discountPct ? ` -${Math.round(p.discountPct)}%` : '';
-    const store = p.merchant ? ` na ${p.merchant}` : '';
-    return `${i + 1}️⃣ ${p.title} - ${price}${old}${off}${store}\n👉 ${SITE_URL}/produto/${p.id}`;
+  return items.slice(0, 3).map((p, i) =>
+    `${i + 1}️⃣ ${p.title} - ${priceLine(p)}\n👉 ${SITE_URL}/produto/${p.id}`
+  );
+}
+
+function offerPickerItems(items) {
+  return items.slice(0, 3).map((p, i) => ({
+    title: shortTitle(`${i + 1}) ${p.title}`, 20),
+    value: `pick_${i}`,
+  }));
+}
+
+async function sendOfferPicker(displayId, items) {
+  const opts = offerPickerItems(items);
+  if (opts.length < 2) return; // 1 opcao nao precisa de seletor
+  const lines = opts.map(o => o.title).join('\n');
+  await postInteractive(displayId, `Escolha uma oferta:\n\n${lines}`, opts);
+}
+
+// Envia lista de produtos: texto numerado + 1 imagem por item +
+// seletor interativo (WA). Salva estado p/ follow-ups.
+async function sendProductList(displayId, wa, { heading, items, related = [], state = {} }) {
+  const shown = items.slice(0, 3);
+  if (!shown.length) return false;
+  const reply = `${heading}\n\n${replyLines(shown).join('\n\n')}`;
+  const images = await imagesForItems(shown);
+  const res = images.length
+    ? await postReplyWithImages(displayId, reply, images)
+    : await postTextReply(displayId, reply);
+  if (!res.ok) { log(`conv ${displayId}: list reply HTTP ${res.status}`); return false; }
+  if (wa) await sendOfferPicker(displayId, shown).catch(() => {});
+  rememberState(displayId, {
+    kind: 'products',
+    items: shown,
+    related: related.slice(0, 3),
+    q: state.q || null,
+    cat: state.cat || null,
+    max: state.max || null,
   });
+  return true;
 }
 
-function productReply(query, items) {
-  return `Achei essas ofertas de "${query}":\n\n${replyLines(items).join('\n\n')}\n\nQuer que eu busque outras opções ou tire alguma dúvida?`;
+async function sendSingleOffer(displayId, wa, item) {
+  const reply = `${item.title}\n${priceLine(item)}\n👉 ${SITE_URL}/produto/${item.id}`;
+  const card = await fetchCardImage(item.id).catch(() => null)
+    || (item.imageUrl ? await fetchProductImage(item.imageUrl).catch(() => null) : null);
+  if (card) {
+    await postReplyWithImages(displayId, reply, [card]).catch(() => postTextReply(displayId, reply));
+  } else {
+    await postTextReply(displayId, reply);
+  }
+  if (wa) await sendMainMenu(displayId, true, false).catch(() => {});
 }
 
-function relatedReply(query, items) {
-  return `Não achei "${query}" exato no catálogo, mas esses itens relacionados podem servir:\n\n${replyLines(items).join('\n\n')}\n\nSe nenhum servir, me fala outro modelo/marca que eu procuro!`;
+// ---------- Menus ----------
+const MENU_ITEMS = [
+  { title: '🔥 Ofertas do dia', value: 'menu_deals' },
+  { title: '🔎 Buscar produto', value: 'menu_search' },
+  { title: '🗂 Ver categorias', value: 'menu_cats' },
+  { title: '🙋 Falar com humano', value: 'menu_human' },
+];
+const MENU_LINES = '1️⃣ Ofertas do dia\n2️⃣ Buscar produto\n3️⃣ Ver categorias\n4️⃣ Falar com humano';
+
+async function sendMainMenu(displayId, wa, firstContact) {
+  const hello = firstContact
+    ? 'Oi! Sou a assistente do Ofertaço Radar 😊 Me diz o que você procura ou escolha uma opção:'
+    : 'Claro! Em que posso ajudar? Escolha uma opção ou me diga o que procura:';
+  const body = `${hello}\n\n${MENU_LINES}`;
+  if (wa) {
+    const ok = await postInteractive(displayId, body, MENU_ITEMS);
+    if (!ok) await postTextReply(displayId, body).catch(() => {});
+  } else {
+    await postTextReply(displayId, body).catch(() => {});
+  }
 }
 
-async function askLLM(history, context = '', channel = '') {
+async function sendCategories(displayId, wa) {
+  const items = MENU_CATEGORIES.map(c => ({
+    title: shortTitle(c.name, 20),
+    value: `cat:${c.slug}`,
+  }));
+  const body = 'Escolha a categoria que você quer ver:';
+  // Estado p/ "1"/"2" numerado funcionar em canal sem botoes.
+  rememberState(displayId, {
+    kind: 'categories',
+    items: MENU_CATEGORIES.map(c => ({ id: c.slug, title: c.name })),
+  });
+  if (wa) {
+    const ok = await postInteractive(displayId, body, items);
+    if (ok) return;
+  }
+  const lines = MENU_CATEGORIES.map((c, i) => `${i + 1}️⃣ ${c.name}`).join('\n');
+  await postTextReply(displayId, `${body}\n\n${lines}`).catch(() => {});
+}
+
+// ---------- Intents ----------
+const GREETING_RE = /^(oi+|ol[áa]|opa|eae|e ai|bom dia|boa tarde|boa noite|hey|hello|hi|salve|tudo bem|td bem|tudo bom)[\s!.,?🙂😊😄]*$/i;
+const MENU_RE = /^(menu|op[çc][õo]es|ajuda|help|o que voc[êe]s? (fazem|faz|venden|vendem)|quais servi[çc]os)\b/i;
+const ASK_PRODUCT_RE = /^(buscar produto|quero buscar|procurar|o que (voc[êe]|vc) (procura|busca|quer)|me (diz|fala) o que)/i;
+const DEALS_RE = /^(?:(?:ver|quero ver|mostrar?|me mostra|me mande?|quero|tem|quais sao|quais são)\s+)?(?:(?:as|umas|melhores?|top)\s+)?(?:ofertas?|promo(ç|c)(õ|o)es|descontos?|melhores pre[çc]os|black ?friday)(?:\s+(?:do dia|de hoje|agora|da semana))?[\s!.?]*$/i;
+const PICK_RE = /\b(?:oferta|item|produto|op[çc][ãa]o)\s*#?\s*(\d{1,2})\b|^\s*(\d{1,2})\s*(?:[).-]\s*|\s*$)/i;
+const CHEAPER_RE = /^(?:(?:mais|o|um|uma|quero|ver?|me mostra)\s+){0,3}(?:mais\s+)?(?:barat[oa]s?|em conta|acess[ií]vel|promo(?:[çc][ãa]o)?|desconto)\b/i;
+const MORE_RE = /^(?:outros?|outras?|mais op[çc][õo]es|de novo|pr[oó]xim[oa]s?|mais itens?|continua|outra coisa)\b/i;
+const THANKS_RE = /^(obrigad[oa]+s?|valeu+|vlw+|tchau|adeus|isso mesmo|perfeito|show+|top|beleza|blz|certo|ok+|maravilha|excelente|brigad[oa])\b[\s!.?🙂😊]*$/i;
+const YES_RE = /^(sim+|quero|pode|claro|manda|bora|yes|uhum|s|ss|certo|pode ser|quero sim|vamos)\b/i;
+const PRICE_MAX_RE = /\b(?:at[eé]|abaixo de|menos de|max(?:imo)?|s[oó]|no m[aá]ximo)\s*(?:uns\s+|mais de\s+|por\s+|de\s+)?R?\$?\s*(\d{1,5})\b/i;
+const PRICE_MIN_RE = /\b(?:mais de|acima de|min(?:imo)?|a partir de|no m[ií]nimo)\s*(?:uns\s+|por\s+|de\s+)?R?\$?\s*(\d{1,5})\b/i;
+const OCCASION_RE = /\b(?:pra|para)\s+(?:um\s+|uma\s+)?(presente|mulher|homem|crian[cç]a|beb[eê]|idoso|idosa|casa|cozinha|pet|animal|escrit[oó]rio|viagem|praia|festa|anivers[aá]rio|natal|black friday)\b/i;
+const BROWSE_RE = /\b(ver|mostra|mostrar|manda|explorar|browse|gosto de ver|quero ver)\b/i;
+
+const FAQ = [
+  { re: /\bfrete|envio|entrega|demora|chega(r|ndo)?\b/i, text: 'O frete é calculado pela loja no checkout, conforme seu CEP. Cada oferta leva direto à página do produto na loja parceira, onde você vê prazo e custo de entrega antes de comprar.' },
+  { re: /\bpagamento|\bpix\b|cart[ãa]o|boleto|parcela/i, text: 'As formas de pagamento variam por loja: a maioria aceita Pix, cartão de crédito e boleto. No checkout da loja parceira aparecem todas as opções disponíveis.' },
+  { re: /\btroca|devolu|arrepend|defeito|estragad|quebrad/i, text: 'Trocas e devoluções seguem o Código de Defesa do Consumidor (7 dias de arrependimento em compra online) e a política de cada loja. Como a compra é feita no site da loja, o atendimento dela cuida do processo.' },
+  { re: /\bconfi[áa]vel|golpe|seguro|[ée] real|verdade/i, text: 'Somos um agregador de ofertas: monitoramos promoções reais de Mercado Livre, Amazon e mais de 80 lojas parceiras. O link de cada oferta leva à página oficial da loja, onde a compra acontece com total segurança.' },
+  { re: /\bhor[áa]rio|funciona|como funciona/i, text: 'O Ofertaço Radar funciona 24h: você busca a oferta, clica e é direcionado à loja parceira para concluir a compra. A gente responde por aqui no chat e no WhatsApp.' },
+];
+
+// Normaliza p/ matching: tira keycaps ("2️⃣"), emojis/pontuacao
+// inicial e minuscula. Digitos comuns ("2) oferta") sao preservados.
+function normText(s) {
+  return String(s || '')
+    .replace(/\d\uFE0F?\u20E3/g, '')
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .trim();
+}
+function faqReply(text) {
+  const hit = FAQ.find(f => f.re.test(text));
+  return hit ? hit.text : null;
+}
+
+const PRODUCT_HINT = /\b(t[eê]m|vende|venden|procuro|busco|buscando|quero|preciso|procurando|achou|algum|alguma|presente|oferta)\b/i;
+const QUESTION_START = /^(como|qual|quais|onde|quando|por ?qu|quanto|cuanto|[eé]|est[aá]|d[úu]vida|ajuda|por que|cade|cad[êe]|funciona)/i;
+const META_TERMS = new Set(['site', 'url', 'link', 'pagina', 'endereco', 'contato', 'whatsapp', 'instagram', 'tiktok', 'email', 'horario', 'atendimento']);
+function looksLikeProductQuery(text) {
+  const t = normText(text);
+  const kws = keywords(t).filter(k => !META_TERMS.has(k));
+  if (!kws.length) return false;
+  if (PRODUCT_HINT.test(t)) return true;
+  if (QUESTION_START.test(t.toLowerCase())) return false;
+  return true;
+}
+
+function notFoundReply(query) {
+  const q = String(query || '').slice(0, 60).trim();
+  const link = `${SITE_URL}/?q=${encodeURIComponent(q)}`;
+  return `Não encontrei "${q}" no catálogo agora 😕\n\nMas posso te ajudar de outros jeitos:\n1️⃣ Me diz a marca ou modelo que eu procuro de novo\n2️⃣ Busca direta no site: ${link}\n\nOu escolhe uma categoria no menu!`;
+}
+
+// ---------- Ações dos intents ----------
+async function actionDeals(displayId, wa) {
+  try {
+    const data = await fetchDeals();
+    const items = (data.products || []).slice(0, 6);
+    if (!items.length) {
+      await postTextReply(displayId, 'Hoje não consegui carregar as ofertas do momento. Me fala um produto que eu procuro no catálogo!');
+      return;
+    }
+    await sendProductList(displayId, wa, {
+      heading: 'Estas são as ofertas mais quentes agora:',
+      items,
+      state: { kind: 'deals' },
+    });
+  } catch (e) {
+    log(`conv ${displayId}: deals falhou: ${e.message}`);
+    await postTextReply(displayId, 'Deixa eu verificar as ofertas e já te retorno. Enquanto isso, me fala um produto que eu procuro!').catch(() => {});
+  }
+}
+
+async function actionCategory(displayId, wa, cat, opts = {}) {
+  try {
+    const found = await apiSearch('', { categoria: cat.slug, max: opts.max || 0, sort: opts.sort || null });
+    const items = (found.products || []).slice(0, 6);
+    if (!items.length) {
+      await postTextReply(displayId, `Não achei ofertas em ${cat.name.toLowerCase()} agora 😕 Quer que eu procure um produto específico ou veja outra categoria?`);
+      return;
+    }
+    const priceNote = opts.max ? ` até R$ ${Number(opts.max).toLocaleString('pt-BR')}` : '';
+    await sendProductList(displayId, wa, {
+      heading: `Estas são as ofertas de ${cat.name}${priceNote}:`,
+      items,
+      state: { cat: cat.slug, max: opts.max || null },
+    });
+  } catch (e) {
+    log(`conv ${displayId}: categoria ${cat.slug} falhou: ${e.message}`);
+    await postTextReply(displayId, 'Deixa eu verificar essa categoria e já te retorno!').catch(() => {});
+  }
+}
+
+async function actionProductSearch(displayId, channel, query) {
+  const wa = isWhatsApp(channel);
+  const found = await catalogContext(query);
+  const noCatalog = !found.items.length && !found.related.length;
+  if (found.items.length) {
+    await sendProductList(displayId, wa, {
+      heading: `Achei estas ofertas de "${String(query).slice(0, 60)}":`,
+      items: found.items,
+      related: found.related,
+      state: { q: query },
+    });
+    return;
+  }
+  if (found.related.length) {
+    await sendProductList(displayId, wa, {
+      heading: `Não achei "${String(query).slice(0, 60)}" exato no catálogo, mas estes itens relacionados podem servir:`,
+      items: found.related,
+      state: { q: query },
+    });
+    return;
+  }
+  // Nada no catalogo: honesto se era busca de produto, senao FAQ/LLM.
+  const faq = faqReply(query);
+  const reply = faq
+    || (looksLikeProductQuery(query)
+      ? notFoundReply(query)
+      : await askLLM(displayId, channel));
+  const clean = String(reply).replace(/\s*—\s*/g, ', ').replace(/—/g, '-').trim();
+  if (clean) await postTextReply(displayId, formatFor(channel, clean)).catch(() => {});
+}
+
+// ---------- LLM (pergunta aberta) ----------
+async function askLLM(displayId, channel) {
+  // Monta historico da conversa + estado atual (ofertas ja mostradas)
+  // pra LLM responder follow-ups com contexto real.
+  const messages = await getMessages(displayId).catch(() => []);
+  const chat = (messages || [])
+    .filter(m => !m.private && (m.message_type === 0 || m.message_type === 1 || m.message_type === 'incoming' || m.message_type === 'outgoing') && (m.content || (m.attachments && m.attachments.length)))
+    .slice(-MAX_HISTORY)
+    .map(m => ({
+      role: (m.message_type === 0 || m.message_type === 'incoming') ? 'user' : 'assistant',
+      content: String(m.content || '[mídia/anexo]').slice(0, 2000),
+    }));
+  const st = recallState(displayId);
+  const stateCtx = st?.items?.length
+    ? `\n\nOFERTAS JA APRESENTADAS NESTA CONVERSA:\n${st.items.map(p => `- ${p.title} | ${priceLine(p)} | ${SITE_URL}/produto/${p.id}`).join('\n')}`
+    : '';
   const waHint = isWhatsApp(channel)
-    ? '\n- CANAL WHATSAPP: responda em no máximo ~300 caracteres, use *negrito* do WhatsApp (nunca **), sem markdown, sem listas longas. Texto curto de celular.'
+    ? '\n- CANAL: responda curto e natural para WhatsApp (*negrito* nativo, sem markdown).'
     : '';
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OR_KEY}` },
     body: JSON.stringify({
       model: OR_MODEL,
-      messages: [{ role: 'system', content: SYSTEM_PROMPT + waHint + context }, ...history],
+      messages: [{ role: 'system', content: SYSTEM_PROMPT + waHint + stateCtx }, ...chat],
       max_tokens: 250,
       temperature: 0.4,
       reasoning: { enabled: false },
@@ -470,45 +796,21 @@ async function askLLM(history, context = '', channel = '') {
   });
   if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
-  const msg = data.choices?.[0]?.message || {};
-  return (msg.content || '').trim();
+  return (data.choices?.[0]?.message?.content || '').trim();
 }
 
-// Filtros para canal de email: só responde emails RECENTES (o import
-// IMAP inicial trouxe o histórico inteiro da caixa — sem isso o bot
-// responderia newsletters e conversas antigas como se fossem novas).
-function emailSkipReason(payload) {
-  const email = (payload.content_attributes || {}).email;
-  if (!email) return null; // não é mensagem de email
-  const dateStr = email.date;
-  if (dateStr) {
-    const t = Date.parse(dateStr);
-    if (!Number.isNaN(t) && Date.now() - t > 15 * 60 * 1000) return 'email antigo (importação)';
-  }
-  const from = String((email.from || [])[0] || payload.sender?.email || '');
-  if (/@ofertacoradar\.com\.br/i.test(from)) return 'domínio próprio';
-  if (/no-?reply|newsletter|marketing|mailer-daemon|postmaster/i.test(from)) return 'remetente automatizado';
-  if (email.auto_reply === true || payload.additional_attributes?.auto_reply === true) return 'auto-resposta';
-  const subject = String(email.subject || '');
-  if (/automated response|automatic reply|out of office|unmonitored|delivery status|undelivered/i.test(subject)) return 'auto-resposta por assunto';
-  return null;
-}
-
-// Time que recebe as conversas escaladas pelo bot. Cacheado após
-// syncAgentBot (roda no boot e a cada 10min).
+// ---------- Escalação humana ----------
 let humanTeamId = null;
-
 async function ensureHumanTeam() {
   try {
     const teams = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/teams`);
     const list = Array.isArray(teams) ? teams : (teams.payload || []);
     let team = list.find(t => /humano|atendimento/i.test(t.name || ''));
     if (!team) {
-      const created = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/teams`, {
+      team = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/teams`, {
         method: 'POST',
         body: JSON.stringify({ name: 'Atendimento Humano' }),
       });
-      team = created;
       log(`team "Atendimento Humano" criado (id ${team.id})`);
     }
     humanTeamId = team.id || null;
@@ -516,9 +818,6 @@ async function ensureHumanTeam() {
     log(`ensureHumanTeam: ${e.message}`);
   }
 }
-
-// Atribui a conversa ao time humano (e tira do bot: status open já basta —
-// o agent bot só responde message_created de incoming).
 async function assignToHuman(displayId) {
   if (!humanTeamId) await ensureHumanTeam();
   if (!humanTeamId) { log(`conv ${displayId}: sem team p/ escalar`); return; }
@@ -535,308 +834,10 @@ async function assignToHuman(displayId) {
 
 const HUMAN_REPLY = 'Claro! Vou te transferir para um de nossos atendentes humanos agora mesmo. 🙂 Já estou avisando a equipe. Em instantes alguém continua seu atendimento por aqui.';
 
-// ---------- Intents deterministicos + UX por canal ----------
-
-// Descobre o canal da conversa (widget/whatsapp/telegram/email) — o
-// webhook nem sempre traz inbox_id, entao cacheia apos 1 fetch.
-async function channelOf(displayId, conv) {
-  let inboxId = conv?.inbox_id ?? conv?.inbox?.id ?? null;
-  if (!inboxId && CONV_INBOX.has(displayId)) inboxId = CONV_INBOX.get(displayId);
-  if (!inboxId) {
-    try {
-      const c = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}`);
-      inboxId = c?.inbox_id ?? null;
-    } catch { /* segue sem canal */ }
-  }
-  if (inboxId) {
-    if (CONV_INBOX.size > CONV_INBOX_MAX) CONV_INBOX.clear();
-    CONV_INBOX.set(displayId, inboxId);
-    return INBOX_CHANNEL.get(inboxId) || '';
-  }
-  return '';
-}
-const isWhatsApp = (ch) => /whatsapp/i.test(ch || '');
-
-// WhatsApp usa *negrito* (nao **), nao tem markdown e mobile pede texto
-// curto. Widget/Telegram continuam com o formato atual.
-function formatFor(channel, text) {
-  if (!isWhatsApp(channel)) return text;
-  return String(text)
-    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
-    .replace(/`([^`\n]+)`/g, '$1')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2')
-    .trim();
-}
-
-// Titulo de botao/lista do WhatsApp: reply buttons <=20 chars, list
-// rows <=24. Usamos 20 p/ servir nos dois. Corta em fronteira de
-// palavra e tira emoji (que conta dobro na contagem do WhatsApp).
-function shortTitle(title, max = 20) {
-  const clean = String(title || '')
-    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2B00}-\u{2BFF}]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  let s = (clean || 'Oferta').slice(0, max);
-  const sp = s.lastIndexOf(' ');
-  if (sp > max * 0.5) s = s.slice(0, sp);
-  s = s.replace(/[\s\-–—:;,.]+$/u, '');
-  return s || 'Oferta';
-}
-
-// Mensagem interativa (botoes se <=3 itens, lista se >3) — Chatwoot
-// converte p/ interactive do WhatsApp quando a inbox e WhatsApp.
-async function postInteractive(displayId, content, items) {
-  try {
-    const res = await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-      body: JSON.stringify({
-        content,
-        content_type: 'input_select',
-        content_attributes: { items },
-      }),
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!res.ok) log(`conv ${displayId}: interactive HTTP ${res.status}: ${(await res.text()).slice(0, 150)}`);
-    return res.ok;
-  } catch (e) {
-    log(`conv ${displayId}: interactive falhou: ${e.message}`);
-    return false;
-  }
-}
-
-// Seletor "toque numa oferta" — mostra os MESMOS itens numerados do
-// texto (replyLines exibe 3). O toque volta como "N) Nome..." e cai
-// no intent PICK_RE, que busca o item exato guardado em lastOffers.
-function offerPickerItems(items) {
-  return items.slice(0, 3).map((p, i) => ({
-    title: shortTitle(`${i + 1}) ${p.title}`, 20),
-    value: `pick_${i}`,
-  }));
-}
-
-async function sendOfferPicker(displayId, items) {
-  const opts = offerPickerItems(items);
-  if (!opts.length) return;
-  // O corpo lista as MESMAS opcoes em texto ("1) Nome") — assim o
-  // cliente ve as opcoes mesmo sem tocar no botao, e pode responder
-  // "1" / "1)" digitado que cai no mesmo intent PICK_RE.
-  const lines = opts.map(o => o.title).join('\n');
-  await postInteractive(displayId, `Escolha uma oferta:\n\n${lines}`, opts);
-}
-
-function rememberOffers(displayId, items) {
-  if (lastOffers.size > LAST_OFFERS_MAX) lastOffers.clear();
-  lastOffers.set(displayId, { items, ts: Date.now() });
-}
-function recallOffers(displayId) {
-  const e = lastOffers.get(displayId);
-  if (!e || Date.now() - e.ts > LAST_OFFERS_TTL) return null;
-  return e.items;
-}
-
-const MENU_ITEMS = [
-  { title: '🔥 Ofertas do dia', value: 'menu_deals' },
-  { title: '🔎 Buscar produto', value: 'menu_search' },
-  { title: '🙋 Falar com humano', value: 'menu_human' },
-];
-
-// Menu principal — botoes do Business API no WhatsApp, e o MESMO
-// menu numerado em texto dentro do corpo (opcoes visiveis sempre).
-const MENU_LINES = '1️⃣ Ofertas do dia\n2️⃣ Buscar produto\n3️⃣ Falar com humano';
-async function sendMainMenu(displayId, wa, firstContact) {
-  const hello = firstContact
-    ? 'Oi! Sou a assistente do Ofertaço Radar 😊 Me diz o que você procura ou escolha uma opção:'
-    : 'Claro! Em que posso ajudar? Escolha uma opção ou me diga o que procura:';
-  const body = `${hello}\n\n${MENU_LINES}`;
-  if (wa) {
-    const ok = await postInteractive(displayId, body, MENU_ITEMS);
-    if (!ok) await postTextReply(displayId, body).catch(() => {});
-  } else {
-    await postTextReply(displayId, body).catch(() => {});
-  }
-}
-
-// "Ofertas do dia" — puxa /api/deals do site (top descontos diversificado
-// por loja) e responde com linhas + seletor interativo.
-async function sendDeals(displayId, wa) {
-  try {
-    const res = await fetch(`${SITE_URL}/api/deals`, { signal: AbortSignal.timeout(15000) });
-    const data = res.ok ? await res.json() : { products: [] };
-    const items = (data.products || []).slice(0, 6);
-    if (!items.length) {
-      const msg = 'Hoje não consegui carregar as ofertas do momento. Me fala um produto que eu procuro no catálogo, ou digita "ofertas" de novo em instantes!';
-      await postTextReply(displayId, msg);
-      return;
-    }
-    rememberOffers(displayId, items);
-    const reply = `Estas são as ofertas mais quentes agora:\n\n${replyLines(items).join('\n\n')}`;
-    // 1 imagem por produto (card do site; fallback foto original).
-    const cards = (await Promise.all(items.slice(0, 3).map(async p => {
-      const card = await fetchCardImage(p.id);
-      return card || (p.imageUrl ? await fetchProductImage(p.imageUrl) : null);
-    }))).filter(Boolean);
-    const posted = cards.length
-      ? await postReplyWithImages(displayId, reply, cards)
-      : await postTextReply(displayId, reply);
-    if (!posted.ok) log(`conv ${displayId}: deals reply HTTP ${posted.status}`);
-    if (wa) await sendOfferPicker(displayId, items);
-  } catch (e) {
-    log(`conv ${displayId}: deals falhou: ${e.message}`);
-    await postTextReply(displayId, 'Deixa eu verificar as ofertas e já te retorno. Enquanto isso, me fala um produto que eu procuro!').catch(() => {});
-  }
-}
-
-async function postTextReply(displayId, content) {
-  return fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-    body: JSON.stringify({ content }),
-    signal: AbortSignal.timeout(30000),
-  });
-}
-
-// Detalhe de UMA oferta (toque no seletor / "oferta 2").
-async function sendSingleOffer(displayId, wa, item) {
-  const price = item.price != null
-    ? `R$ ${Number(item.price).toFixed(2).replace('.', ',')}`
-    : 'consulte o site';
-  const old = item.oldPrice != null && item.price != null && item.oldPrice > item.price
-    ? ` (era R$ ${Number(item.oldPrice).toFixed(2).replace('.', ',')})`
-    : '';
-  const off = item.discountPct ? ` -${Math.round(item.discountPct)}%` : '';
-  const store = item.merchant ? ` na ${item.merchant}` : '';
-  const reply = `${item.title}\n${price}${old}${off}${store}\n👉 ${SITE_URL}/produto/${item.id}`;
-  const card = await fetchCardImage(item.id).catch(() => null);
-  if (card) {
-    await postReplyWithImages(displayId, reply, [card]).catch(() => postTextReply(displayId, reply));
-  } else {
-    await postTextReply(displayId, reply);
-  }
-  // Fecha o ciclo com as opcoes de proximo passo (botoes + texto).
-  if (wa) await sendMainMenu(displayId, true, false).catch(() => {});
-}
-
-// Intents deterministicos — retornam true se responderam.
-// Ordem importa: comandos curtos primeiro, FAQ por ultimo (apos busca).
-const GREETING_RE = /^(oi+|ol[áa]|opa|eae|e ai|bom dia|boa tarde|boa noite|hey|hello|hi|salve|tudo bem|td bem|tudo bom)[\s!.,?🙂😊😄]*$/i;
-const MENU_RE = /^(menu|op[çc][õo]es|ajuda|help|o que voc[êe]s? (fazem|faz|venden|vendem)|quais servi[çc]os)\b/i;
-const ASK_PRODUCT_RE = /^(buscar produto|quero buscar|procurar|o que (voc[êe]|vc) (procura|busca|quer)|me (diz|fala) o que)/i;
-// So dispara quando a msg INTEIRA e pedido de ofertas — "ofertas de
-// fone bluetooth" tem que cair na busca de produto, nao no top geral.
-const DEALS_RE = /^(?:(?:ver|quero ver|mostrar?|me mostra|me mande?|quero|tem|quais sao|quais são)\s+)?(?:(?:as|umas|melhores?|top)\s+)?(?:ofertas?|promo(ç|c)(õ|o)es|descontos?|melhores pre[çc]os|black ?friday)(?:\s+(?:do dia|de hoje|agora|da semana))?[\s!.?]*$/i;
-// "Oferta 2"/"produto 1" OU o formato do seletor "2) Nome" / "2" sozinho.
-const PICK_RE = /\b(?:oferta|item|produto|op[çc][ãa]o)\s*#?\s*(\d{1,2})\b|^\s*(\d{1,2})\s*(?:[).-]\s*|\s*$)/i;
-
-// FAQ — respostas curtas e precisas p/ duvidas comuns (roda DEPOIS da
-// busca no catalogo: se achou produto, produto ganha).
-const FAQ = [
-  { re: /\bfrete|envio|entrega|demora|chega(r|ndo)?\b/i, text: 'O frete é calculado pela loja no checkout, conforme seu CEP. Cada oferta leva direto à página do produto na loja parceira, onde você vê prazo e custo de entrega antes de comprar.' },
-  { re: /\bpagamento|\bpix\b|cart[ãa]o|boleto|parcela/i, text: 'As formas de pagamento variam por loja: a maioria aceita Pix, cartão de crédito e boleto. No checkout da loja parceira aparecem todas as opções disponíveis.' },
-  { re: /\btroca|devolu|arrepend|defeito|estragad|quebrad/i, text: 'Trocas e devoluções seguem o Código de Defesa do Consumidor (7 dias de arrependimento em compra online) e a política de cada loja. Como a compra é feita no site da loja, o atendimento dela cuida do processo.' },
-  { re: /\bconfi[áa]vel|golpe|seguro|[ée] real|verdade/i, text: 'Somos um agregador de ofertas: monitoramos promoções reais de Mercado Livre, Amazon e mais de 80 lojas parceiras. O link de cada oferta leva à página oficial da loja, onde a compra acontece com total segurança.' },
-  { re: /\bhor[áa]rio|funciona|como funciona/i, text: 'O Ofertaço Radar funciona 24h: você busca a oferta, clica e é direcionado à loja parceira para concluir a compra. A gente responde por aqui no chat e no WhatsApp.' },
-];
-
-// Normaliza p/ matching: tira emojis/pontuacao inicial, keycaps
-// ("2️⃣" de lista copiada) e minuscula. Digitos comuns ("2) oferta")
-// sao preservados — sao o intent PICK_RE.
-function normText(s) {
-  return String(s || '')
-    .replace(/\d\uFE0F?\u20E3/g, '') // keycap "2️⃣"
-    .replace(/^[^\p{L}\p{N}]+/u, '')
-    .trim();
-}
-
-async function deterministicReply(displayId, wa, rawText, userMsgCount) {
-  const text = normText(rawText);
-  const low = text.toLowerCase();
-
-  if (ASK_PRODUCT_RE.test(low)) {
-    await postTextReply(displayId,
-      'Claro! Me diz qual produto você procura (marca, modelo ou tipo) que eu acho as melhores ofertas.');
-    return true;
-  }
-
-  const pick = low.match(PICK_RE);
-  if (pick) {
-    const num = Number(pick[1] || pick[2]);
-    const bare = !pick[1]; // formato "2) ..."/"2" — exige conferir o titulo
-    const tail = bare ? low.slice(pick[0].length).trim() : '';
-    // "2) alguma coisa" solto (sem lista anterior) e texto normal,
-    // nao escolha de oferta — so "oferta/item/produto N" forca busca.
-    let items = recallOffers(displayId);
-    if (bare && !items) return false;
-    if (!items) {
-      try {
-        const r = await fetch(`${SITE_URL}/api/deals`, { signal: AbortSignal.timeout(15000) });
-        items = r.ok ? ((await r.json()).products || []) : [];
-      } catch { items = []; }
-    }
-    const item = items[num - 1];
-    if (item) {
-      // Pick "nu" ("2. ja paguei") so vale se o texto seguinte lembrar
-      // o titulo do item — senao e frase normal com numero.
-      if (bare && tail) {
-        const ft = fold(item.title);
-        const tt = fold(tail).slice(0, 14);
-        const ok = tt.length >= 3 && (ft.startsWith(tt) || ft.includes(tt));
-        if (!ok) return false;
-      }
-      await sendSingleOffer(displayId, wa, item);
-      return true;
-    }
-    // Numero solto fora da faixa ("100", "7") nao e escolha de oferta.
-    if (bare && (num < 1 || num > items.length)) return false;
-    await postTextReply(displayId, 'Essa opção expirou. Me fala de novo o que você procura que eu busco!');
-    return true;
-  }
-
-  if (DEALS_RE.test(low)) {
-    await sendDeals(displayId, wa);
-    return true;
-  }
-
-  if (GREETING_RE.test(low) || MENU_RE.test(low)) {
-    await sendMainMenu(displayId, wa, userMsgCount <= 2);
-    return true;
-  }
-
-  return false;
-}
-
-function faqReply(text) {
-  const hit = FAQ.find(f => f.re.test(text));
-  return hit ? hit.text : null;
-}
-
-// Distingue "busca de produto" de "pergunta" — so busca de produto
-// ganha a resposta deterministica de nao-encontrado. Perguntas vai
-// pra FAQ/LLM (que sabem responder sem catalogo).
-const PRODUCT_HINT = /\b(t[eê]m|vende|venden|procuro|busco|buscando|quero|preciso|procurando|achou|algum|alguma|presente|oferta)\b/i;
-const QUESTION_START = /^(como|qual|quais|onde|quando|por ?qu|quanto|cuanto|[eé]|est[aá]|d[úu]vida|ajuda|por que|cade|cad[êe]|voc[êe]s? (s[aã]o|[eé]s?|fazem|vendem)|vc (s[aã]o|[eé]|faz)|funciona)/i;
-const META_TERMS = new Set(['site', 'url', 'link', 'pagina', 'endereco', 'contato', 'whatsapp', 'instagram', 'tiktok', 'email', 'horario', 'atendimento']);
-function looksLikeProductQuery(text) {
-  const t = normText(text);
-  const kws = keywords(t).filter(k => !META_TERMS.has(k));
-  if (!kws.length) return false;
-  if (PRODUCT_HINT.test(t)) return true;
-  if (QUESTION_START.test(t.toLowerCase())) return false;
-  return true;
-}
-
-// Resposta honesta quando o catalogo nao tem o produto — nunca deixa
-// a LLM inventar. Oferece busca alternativa e link direto.
-function notFoundReply(query) {
-  const q = String(query || '').slice(0, 60).trim();
-  const link = `${SITE_URL}/?q=${encodeURIComponent(q)}`;
-  return `Não encontrei "${q}" no catálogo agora 😕\n\nMas posso te ajudar de outros jeitos:\n1️⃣ Me diz a marca ou modelo que eu procuro de novo\n2️⃣ Busca direta no site: ${link}\n\nOu toca em "Ofertas do dia" pra ver os campeões de desconto!`;
-}
-
+// ---------- Handler principal ----------
 async function handleIncoming(payload) {
   const conv = payload.conversation || {};
-  const displayId = conv.id; // webhook_data usa display_id como id
+  const displayId = conv.id;
   if (!displayId) { log('sem conversation.id, ignorando'); return; }
 
   const messages = await getMessages(displayId);
@@ -847,27 +848,23 @@ async function handleIncoming(payload) {
       role: (m.message_type === 0 || m.message_type === 'incoming') ? 'user' : 'assistant',
       content: String(m.content || '[mídia/anexo]').slice(0, 2000),
     }));
-
   if (!chat.length) { log(`conv ${displayId}: sem mensagens de texto`); return; }
-  // Se a última mensagem já é do atendente/bot, não duplica resposta
   const last = chat[chat.length - 1];
   if (last.role === 'assistant') { log(`conv ${displayId}: última msg já é resposta, skip`); return; }
 
   const channel = await channelOf(displayId, conv);
   const wa = isWhatsApp(channel);
   const userMsgCount = chat.filter(m => m.role === 'user').length;
+  const text = normText(last.content);
+  const low = text.toLowerCase();
+  const state = recallState(displayId);
 
-  // Escalação humana: pedido explícito, reclamação ou assunto sensível —
-  // o bot se despede e a conversa vai pro time "Atendimento Humano".
+  // 1) Escalação humana — sempre primeiro.
   if (HUMAN_INTENT.test(last.content || '')) {
-    log(`conv ${displayId}: intenção humana detectada -> escala`);
+    log(`conv ${displayId}: intenção humana -> escala`);
     const humanReply = formatFor(channel, HUMAN_REPLY);
     await postReplyWithImages(displayId, humanReply, []).catch(async () => {
-      await fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-        body: JSON.stringify({ content: humanReply }),
-      });
+      await postTextReply(displayId, humanReply);
     });
     await assignToHuman(displayId);
     await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
@@ -877,116 +874,227 @@ async function handleIncoming(payload) {
     return;
   }
 
-  // Acende o "digitando..." no widget enquanto processa (busca no
-  // catálogo + LLM + cards) — o cliente vê que o bot está trabalhando.
   await setTyping(displayId, true);
   try {
-    // Intents deterministicos (menu, ofertas do dia, "oferta N",
-    // "buscar produto") — resposta instantanea, sem LLM.
-    if (await deterministicReply(displayId, wa, last.content, userMsgCount)) {
-      await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
-        method: 'POST',
-        body: JSON.stringify({ status: 'open' }),
-      }).catch(() => {});
-      log(`conv ${displayId}: intent deterministico (${channel || 'sem canal'})`);
-      return;
+    let handled = false;
+    let cat = null;
+
+    // 2) Saudação pura -> menu principal.
+    if (GREETING_RE.test(low)) {
+      await sendMainMenu(displayId, wa, userMsgCount <= 2);
+      handled = true;
     }
-
-    const found = await catalogContext(last.content);
-    // Com produtos no catalogo: resposta deterministica (RAG estrito —
-    // nunca deixa a LLM inventar preco/produto). Sem match forte mas
-    // com relacionados: sugere-os como tal. FAQ cobre duvidas comuns.
-    // Sem nada: LLM responde.
-    const noCatalog = !found.items.length && !found.related.length;
-    const faq = noCatalog ? faqReply(last.content) : null;
-    const rawReply = found.items.length
-      ? productReply(last.content.slice(0, 60), found.items)
-      : found.related.length
-        ? relatedReply(last.content.slice(0, 60), found.related.slice(0, 3))
-        : faq
-          || (looksLikeProductQuery(last.content)
-            ? notFoundReply(last.content)
-            : await askLLM(chat, found.context, wa));
-    // Rede de seguranca: NUNCA deixa travessao vazar pro cliente —
-    // a LLM as vezes ignora o prompt e titulos de produto tambem
-    // podem trazer o caractere. No WhatsApp converte md p/ formato nativo.
-    const reply = rawReply
-      ? formatFor(channel, String(rawReply).replace(/\s*—\s*/g, ', ').replace(/—/g, '-').trim())
-      : rawReply;
-    if (!reply) { log(`conv ${displayId}: LLM retornou vazio`); return; }
-
-    // Anexa 1 imagem POR produto (card do site; se falhar, a foto
-    // original) — toda oferta mostrada chega com imagem.
-    const cardItems = found.items.length ? found.items : found.related.slice(0, 3);
-    let images = [];
-    if (cardItems.length) {
-      const perItem = await Promise.all(
-        cardItems.slice(0, 3).map(async p => {
-          const card = await fetchCardImage(p.id);
-          if (card) return card;
-          return p.imageUrl ? await fetchProductImage(p.imageUrl) : null;
-        })
-      );
-      images = perItem.filter(Boolean);
+    // 3) "Ver categorias" -> lista de categorias.
+    else if (/categorias|ver cat|menu de cat/i.test(low)) {
+      await sendCategories(displayId, wa);
+      handled = true;
     }
-    if (images.length) log(`conv ${displayId}: ${images.length} anexo(s) de produto`);
-
-    // Posta a resposta e CONFERE se virou mensagem de verdade — houve um
-    // caso (conv 96) em que o POST retornou 200 mas a mensagem nao foi
-    // gravada. Se nao aparecer em ~3s, tenta mais uma vez.
-    const postReply = (useImg) =>
-      useImg && images.length
-        ? postReplyWithImages(displayId, reply, images)
-        : fetch(`${CW_BASE}/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/messages`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', api_access_token: BOT_TOKEN },
-            body: JSON.stringify({ content: reply }),
-            signal: AbortSignal.timeout(30000),
+    // 4) Categoria: toque no menu (nome) ou browse explícito e generico
+    //    ("quero ver jogos"); "quero ver iphone" cai na busca de produto.
+    else if ((cat = categoryByName(text)) || (BROWSE_RE.test(low) && isGenericCategoryQuery(text) && (cat = detectCategory(text)))) {
+      await actionCategory(displayId, wa, cat);
+      handled = true;
+    }
+    // 5) Menu genérico ("menu", "ajuda", "opções").
+    else if (MENU_RE.test(low)) {
+      await sendMainMenu(displayId, wa, false);
+      handled = true;
+    }
+    // 6) Ofertas do dia.
+    else if (DEALS_RE.test(low)) {
+      await actionDeals(displayId, wa);
+      handled = true;
+    }
+    // 7) Filtro de preço: "até 100", "menos de 50" — reusa última busca/categoria.
+    else if (PRICE_MAX_RE.test(low) || PRICE_MIN_RE.test(low)) {
+      const maxM = low.match(PRICE_MAX_RE);
+      const minM = low.match(PRICE_MIN_RE);
+      const max = maxM ? Number(maxM[1]) : 0;
+      const min = minM ? Number(minM[1]) : 0;
+      if (!state) {
+        await postTextReply(displayId, 'Pra filtrar por preço, primeiro me diz o produto ou a categoria que você procura!');
+        handled = true;
+      } else if (state.cat) {
+        const cat = CATEGORIES.find(c => c.slug === state.cat);
+        if (cat) { await actionCategory(displayId, wa, cat, { max }); handled = true; }
+      } else if (state.q) {
+        // refaz a busca com teto de preço e reordena
+        const found = await catalogContext(state.q, { max: max || undefined });
+        let items = found.items.length ? found.items : found.related;
+        if (min) items = items.filter(p => (p.price || 0) >= min);
+        if (items.length) {
+          await sendProductList(displayId, wa, {
+            heading: `Ofertas de "${String(state.q).slice(0, 50)}"${max ? ` até R$ ${max}` : ''}${min ? ` a partir de R$ ${min}` : ''}:`,
+            items,
+            state: { q: state.q, max: max || null },
           });
-
-    let posted = false;
-    for (let attempt = 0; attempt < 2 && !posted; attempt++) {
-      const res = await postReply(attempt === 0);
-      if (!res.ok) {
-        log(`conv ${displayId}: POST reply ${res.status} (tentativa ${attempt + 1})`);
-        continue;
+          handled = true;
+        }
+      } else if (state?.items?.length) {
+        // Sem busca/categoria: filtra o que já foi mostrado.
+        let items = state.items.filter(p => (!max || (p.price || 1e18) <= max) && (!min || (p.price || 0) >= min));
+        if (items.length) {
+          await sendProductList(displayId, wa, {
+            heading: `Dessas, até ${max ? `R$ ${max}` : 'esse preço'}:`,
+            items,
+            state: { q: state.q, cat: state.cat },
+          });
+          handled = true;
+        }
       }
-      await new Promise(r => setTimeout(r, 3000));
-      const msgs = await getMessages(displayId).catch(() => []);
-      posted = (msgs || []).some(m =>
-        (m.message_type === 1 || m.message_type === 'outgoing') &&
-        String(m.content || '') === reply
-      );
-      if (!posted) log(`conv ${displayId}: reply nao gravado (tentativa ${attempt + 1})`);
+      if (!handled) {
+        await postTextReply(displayId, 'Não consegui filtrar agora. Me fala o produto de novo que eu busco com o preço que você quer!');
+        handled = true;
+      }
     }
-    if (!posted) { log(`conv ${displayId}: FALHOU gravar resposta`); return; }
-
-    // Seletor interativo de ofertas (so WhatsApp): guarda os itens p/
-    // o intent "oferta N" e manda botoes/lista de toque.
-    const pickerItems = found.items.length ? found.items : found.related.slice(0, 3);
-    if (wa && pickerItems.length) {
-      rememberOffers(displayId, pickerItems);
-      await sendOfferPicker(displayId, pickerItems).catch(() => {});
-    } else if (wa && noCatalog) {
-      // Nao achou nada (ou foi FAQ): fecha com o menu de opcoes.
-      await sendMainMenu(displayId, true, false).catch(() => {});
+    // 7) "Mais barato" — reordena o que já foi mostrado.
+    else if (CHEAPER_RE.test(low)) {
+      if (state?.items?.length) {
+        const cheap = [...state.items].sort((a, b) => (a.price || 1e9) - (b.price || 1e9));
+        await sendProductList(displayId, wa, {
+          heading: 'As mais baratas dessas:',
+          items: cheap,
+          state: { q: state.q, cat: state.cat },
+        });
+        handled = true;
+      } else {
+        await postTextReply(displayId, 'Mais barato do quê? Me diz o produto ou a categoria primeiro!');
+        handled = true;
+      }
+    }
+    // 8) "Outros / de novo" — próxima leva.
+    else if (MORE_RE.test(low)) {
+      if (state?.q) {
+        const found = await apiSearch(state.q, { sort: 'preco' }).catch(() => ({ products: [] }));
+        const fresh = (found.products || []).filter(p => !state.items.some(s => s.id === p.id));
+        if (fresh.length) {
+          await sendProductList(displayId, wa, {
+            heading: 'Mais estas:',
+            items: fresh,
+            state: { q: state.q },
+          });
+          handled = true;
+        }
+      } else if (state?.cat) {
+        const cat = CATEGORIES.find(c => c.slug === state.cat);
+        if (cat) { await actionCategory(displayId, wa, cat, { sort: 'preco' }); handled = true; }
+      }
+      if (!handled) {
+        await postTextReply(displayId, 'Não tenho mais opções salvas. Me diz o que você procura que eu busco de novo!');
+        handled = true;
+      }
+    }
+    // 9) Escolha numerada / toque no seletor.
+    else if (PICK_RE.test(low)) {
+      const pick = low.match(PICK_RE);
+      const num = Number(pick[1] || pick[2]);
+      const bare = !pick[1];
+      const tail = bare ? low.slice(pick[0].length).trim() : '';
+      // Lista de categorias: "1"/"2" escolhe a categoria.
+      if (state?.kind === 'categories') {
+        const catPick = CATEGORIES.find(c => c.slug === state.items[num - 1]?.id);
+        if (catPick) { await actionCategory(displayId, wa, catPick); handled = true; }
+        else handled = false;
+      } else {
+        let items = state?.items;
+        if (bare && !items) { handled = false; }
+        else {
+          if (!items) {
+            try {
+              const d = await fetchDeals();
+              items = (d.products || []).slice(0, 6);
+            } catch { items = []; }
+          }
+          const item = items[num - 1];
+          if (item) {
+            if (bare && tail) {
+              const ft = fold(item.title);
+              const tt = fold(tail).slice(0, 14);
+              if (!(tt.length >= 3 && (ft.startsWith(tt) || ft.includes(tt)))) {
+                handled = false; // "2. ja paguei" nao e escolha
+              } else {
+                await sendSingleOffer(displayId, wa, item);
+                handled = true;
+              }
+            } else {
+              await sendSingleOffer(displayId, wa, item);
+              handled = true;
+            }
+          } else if (!(bare && (num < 1 || num > items.length))) {
+            await postTextReply(displayId, 'Essa opção expirou. Me fala de novo o que você procura que eu busco!');
+            handled = true;
+          } else handled = false;
+        }
+      }
+    }
+    // 10) "Sim" depois de lista -> mostra relacionados; sem contexto -> menu.
+    else if (YES_RE.test(low)) {
+      if (state?.related?.length) {
+        await sendProductList(displayId, wa, {
+          heading: 'Então estas relacionadas:',
+          items: state.related,
+          state: { q: state.q, cat: state.cat },
+        });
+      } else {
+        await sendMainMenu(displayId, wa, false);
+      }
+      handled = true;
+    }
+    // 11) Agradecimento/despedida.
+    else if (THANKS_RE.test(low)) {
+      await postTextReply(displayId, 'Disponha! Se precisar de mais alguma oferta ou tiver qualquer dúvida, é só chamar por aqui. Boas compras! 🙂');
+      handled = true;
+    }
+    // 12) Botão "Buscar produto" do menu.
+    else if (ASK_PRODUCT_RE.test(low)) {
+      await postTextReply(displayId, 'Claro! Me diz qual produto você procura (marca, modelo ou tipo) que eu acho as melhores ofertas.');
+      handled = true;
+    }
+    // 13) Ocasião: "pra presente", "pra mulher" — nova busca.
+    else {
+      const occ = low.match(OCCASION_RE);
+      if (occ) {
+        const term = occ[1];
+        await actionProductSearch(displayId, channel, state?.q ? `${term} ${state.q}` : term);
+        handled = true;
+      }
     }
 
-    // Conversa nova do widget nasce "pending" e fica invisivel no filtro
-    // "Open" padrao do inbox — abre depois que o bot responde.
+    // 14) Busca de produto (caminho principal).
+    if (!handled) {
+      await actionProductSearch(displayId, channel, last.content);
+    }
+
+    // Abre a conversa depois de qualquer resposta do bot.
     await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/toggle_status`, {
       method: 'POST',
       body: JSON.stringify({ status: 'open' }),
     }).catch(() => {});
-    log(`conv ${displayId}: respondeu (${reply.length} chars)`);
+    log(`conv ${displayId}: respondeu (${channel || 'sem canal'})`);
   } finally {
     await setTyping(displayId, false);
   }
 }
 
-// Conecta o Agent Bot a TODAS as inboxes da conta (widget, whatsapp,
-// telegram, instagram...) — roda no boot e a cada 10min, assim canais
-// novos passam a ser atendidos pelo bot automaticamente.
+// Filtros para canal de email (mesma logica de antes).
+function emailSkipReason(payload) {
+  const email = (payload.content_attributes || {}).email;
+  if (!email) return null;
+  const dateStr = email.date;
+  if (dateStr) {
+    const t = Date.parse(dateStr);
+    if (!Number.isNaN(t) && Date.now() - t > 15 * 60 * 1000) return 'email antigo (importação)';
+  }
+  const from = String((email.from || [])[0] || payload.sender?.email || '');
+  if (/@ofertacoradar\.com\.br/i.test(from)) return 'domínio próprio';
+  if (/no-?reply|newsletter|marketing|mailer-daemon|postmaster/i.test(from)) return 'remetente automatizado';
+  if (email.auto_reply === true || payload.additional_attributes?.auto_reply === true) return 'auto-resposta';
+  const subject = String(email.subject || '');
+  if (/automated response|automatic reply|out of office|unmonitored|delivery status|undelivered/i.test(subject)) return 'auto-resposta por assunto';
+  return null;
+}
+
+// Conecta o Agent Bot a TODAS as inboxes da conta.
 async function syncAgentBot() {
   try {
     await ensureHumanTeam();
@@ -1029,7 +1137,7 @@ const server = http.createServer((req, res) => {
       const payload = JSON.parse(body);
       if (payload.event !== 'message_created') return;
       const isIncoming = payload.message_type === 0 || payload.message_type === 'incoming';
-      if (!isIncoming || payload.private) return; // só msgs recebidas de clientes
+      if (!isIncoming || payload.private) return;
       const skip = emailSkipReason(payload);
       if (skip) { log(`skip: ${skip}`); return; }
       const mid = payload.id;
