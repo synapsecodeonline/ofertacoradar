@@ -416,12 +416,7 @@ async function catalogContext(query, opts = {}) {
   const offerItems = strongItems.length ? strongItems : related.slice(0, 3);
   const label = strongItems.length ? 'PRODUTOS DO CATÁLOGO' : 'ITENS RELACIONADOS (menos relevantes)';
   const lines = offerItems.map(p => {
-    const price = p.price != null
-      ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
-      : 'consulte o site';
-    const off = p.discountPct ? ` (${Math.round(p.discountPct)}% off)` : '';
-    const store = p.merchant ? ` @ ${p.merchant}` : '';
-    return `- ${p.title} | ${price}${off}${store} | link: ${SITE_URL}/produto/${p.id}`;
+    return `- ${p.title} | ${priceLine(p)} | link: ${SITE_URL}/produto/${p.id}`;
   });
   return {
     context: `\n\n${label} (resultados reais para "${q}"):\n${lines.join('\n')}`,
@@ -530,16 +525,30 @@ async function imagesForItems(items) {
 }
 
 // ---------- Compositores de resposta ----------
+// Ancora "De/Por" so aparece se o desconto for plausivel. Mesma regra
+// do saneOldPrice do site: oldPrice > 4x o preco = ancora fake
+// (feed entrega "de R$9.650" em produto de R$965). Acima de 75% de
+// desconto a gente mostra so o preco real, sem o "era R$".
+function priceParts(p) {
+  const price = p.price;
+  if (price != null && price > 0 && p.oldPrice != null && p.oldPrice > price) {
+    const pct = Math.round((1 - price / p.oldPrice) * 100);
+    if (pct <= 75) return { price, old: p.oldPrice, pct };
+  }
+  return { price, old: null, pct: null };
+}
+
 function priceLine(p) {
-  const price = p.price != null
-    ? `R$ ${Number(p.price).toFixed(2).replace('.', ',')}`
+  const { price, old, pct } = priceParts(p);
+  const priceStr = price != null
+    ? `R$ ${Number(price).toFixed(2).replace('.', ',')}`
     : 'consulte o site';
-  const old = p.oldPrice != null && p.price != null && p.oldPrice > p.price
-    ? ` (era R$ ${Number(p.oldPrice).toFixed(2).replace('.', ',')})`
+  const oldStr = old != null
+    ? ` (era R$ ${Number(old).toFixed(2).replace('.', ',')})`
     : '';
-  const off = p.discountPct ? ` -${Math.round(p.discountPct)}%` : '';
+  const off = pct != null ? ` -${pct}%` : '';
   const store = p.merchant ? ` na ${p.merchant}` : '';
-  return `${price}${old}${off}${store}`;
+  return `${priceStr}${oldStr}${off}${store}`;
 }
 
 function replyLines(items) {
@@ -801,8 +810,20 @@ async function askLLM(displayId, channel) {
 
 // ---------- Escalação humana ----------
 let humanTeamId = null;
+let humanAgentId = null;
 async function ensureHumanTeam() {
   try {
+    // Atendente humano (usuario real) — a conversa atribuida a ele
+    // aparece na caixa "Mine" do app/site do Chatwoot.
+    if (!humanAgentId) {
+      const agents = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/agents`);
+      const list = Array.isArray(agents) ? agents : (agents.payload || []);
+      const agent = list.find(a => a.id && !/bot/i.test(a.name || '')) || list[0];
+      if (agent?.id) {
+        humanAgentId = agent.id;
+        log(`atendente humano: ${agent.name} (id ${agent.id})`);
+      }
+    }
     const teams = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/teams`);
     const list = Array.isArray(teams) ? teams : (teams.payload || []);
     let team = list.find(t => /humano|atendimento/i.test(t.name || ''));
@@ -819,17 +840,32 @@ async function ensureHumanTeam() {
   }
 }
 async function assignToHuman(displayId) {
-  if (!humanTeamId) await ensureHumanTeam();
-  if (!humanTeamId) { log(`conv ${displayId}: sem team p/ escalar`); return; }
-  try {
-    await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/assignments`, {
-      method: 'POST',
-      body: JSON.stringify({ team_id: humanTeamId }),
-    });
-    log(`conv ${displayId}: escalada p/ time humano (${humanTeamId})`);
-  } catch (e) {
-    log(`conv ${displayId}: assign falhou: ${e.message}`);
+  if (!humanAgentId && !humanTeamId) await ensureHumanTeam();
+  // 1) Assignee = atendente humano (aparece no app dele).
+  if (humanAgentId) {
+    try {
+      await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/assignments`, {
+        method: 'POST',
+        body: JSON.stringify({ assignee_id: humanAgentId }),
+      });
+      log(`conv ${displayId}: atribuida ao atendente ${humanAgentId}`);
+    } catch (e) {
+      log(`conv ${displayId}: assign agent falhou: ${e.message}`);
+    }
   }
+  // 2) Team "Atendimento Humano" (fallback/organização).
+  if (humanTeamId) {
+    try {
+      await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}/assignments`, {
+        method: 'POST',
+        body: JSON.stringify({ team_id: humanTeamId }),
+      });
+      log(`conv ${displayId}: escalada p/ time humano (${humanTeamId})`);
+    } catch (e) {
+      log(`conv ${displayId}: assign team falhou: ${e.message}`);
+    }
+  }
+  if (!humanAgentId && !humanTeamId) log(`conv ${displayId}: sem agent/team p/ escalar`);
 }
 
 const HUMAN_REPLY = 'Claro! Vou te transferir para um de nossos atendentes humanos agora mesmo. 🙂 Já estou avisando a equipe. Em instantes alguém continua seu atendimento por aqui.';
