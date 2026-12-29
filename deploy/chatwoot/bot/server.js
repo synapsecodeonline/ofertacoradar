@@ -811,6 +811,7 @@ async function askLLM(displayId, channel) {
 // ---------- Escalação humana ----------
 let humanTeamId = null;
 let humanAgentId = null;
+let humanAgentName = null;
 async function ensureHumanTeam() {
   try {
     // Atendente humano (usuario real) — a conversa atribuida a ele
@@ -821,7 +822,8 @@ async function ensureHumanTeam() {
       const agent = list.find(a => a.id && !/bot/i.test(a.name || '')) || list[0];
       if (agent?.id) {
         humanAgentId = agent.id;
-        log(`atendente humano: ${agent.name} (id ${agent.id})`);
+        humanAgentName = agent.name || agent.available_name || null;
+        log(`atendente humano: ${humanAgentName} (id ${agent.id})`);
       }
     }
     const teams = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/teams`);
@@ -868,7 +870,11 @@ async function assignToHuman(displayId) {
   if (!humanAgentId && !humanTeamId) log(`conv ${displayId}: sem agent/team p/ escalar`);
 }
 
-const HUMAN_REPLY = 'Claro! Vou te transferir para um de nossos atendentes humanos agora mesmo. 🙂 Já estou avisando a equipe. Em instantes alguém continua seu atendimento por aqui.';
+// Sempre com o nome do atendente que vai assumir.
+function humanReplyText() {
+  const who = humanAgentName || 'um de nossos atendentes';
+  return `Claro! Já transferi sua conversa para ${who}, que vai continuar o atendimento por aqui mesmo. 🙂 Em instantes ele te responde.`;
+}
 
 // ---------- Handler principal ----------
 async function handleIncoming(payload) {
@@ -925,7 +931,8 @@ async function handleIncoming(payload) {
   // 1) Escalação humana — sempre primeiro.
   if (HUMAN_INTENT.test(last.content || '') || HUMAN_INTENT.test(low)) {
     log(`conv ${displayId}: intenção humana -> escala`);
-    const humanReply = formatFor(channel, HUMAN_REPLY);
+    await ensureHumanTeam(); // resolve nome/id do atendente p/ a msg
+    const humanReply = formatFor(channel, humanReplyText());
     await postReplyWithImages(displayId, humanReply, []).catch(async () => {
       await postTextReply(displayId, humanReply);
     });
