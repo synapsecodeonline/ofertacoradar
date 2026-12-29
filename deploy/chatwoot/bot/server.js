@@ -888,7 +888,20 @@ async function handleIncoming(payload) {
   const last = chat[chat.length - 1];
   if (last.role === 'assistant') { log(`conv ${displayId}: última msg já é resposta, skip`); return; }
 
-  const channel = await channelOf(displayId, conv);
+  // Se a conversa ja esta atribuida a um atendente humano, o bot fica
+  // em silencio — humano assumiu, IA nao pode responder por cima.
+  let convInfo = conv;
+  try {
+    const full = await cwFetch(`/api/v1/accounts/${ACCOUNT_ID}/conversations/${displayId}`);
+    if (full && typeof full === 'object') convInfo = { ...conv, ...full };
+  } catch { /* payload do webhook ja tem o suficiente */ }
+  const assigneeId = convInfo.assignee_id ?? convInfo.meta?.assignee?.id ?? null;
+  if (assigneeId) {
+    log(`conv ${displayId}: atribuida a humano (assignee ${assigneeId}), bot em silencio`);
+    return;
+  }
+
+  const channel = await channelOf(displayId, convInfo);
   const wa = isWhatsApp(channel);
   const userMsgCount = chat.filter(m => m.role === 'user').length;
   let text = normText(last.content);
