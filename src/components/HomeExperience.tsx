@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { maybeSyncLomadee, maybeSyncML } from "@/lib/syncer";
@@ -726,6 +727,12 @@ export async function HomeExperience({
                 Baixou nos últimos dias
               </h2>
             </div>
+            <Link
+              href="/queda"
+              className="shrink-0 text-xs font-bold text-emerald-600 hover:underline"
+            >
+              Ver todas →
+            </Link>
           </div>
           <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin]">
             {drops.map((p) => (

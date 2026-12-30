@@ -73,6 +73,18 @@ const LINKS = [
     title: "Ver por categoria",
     sub: "Mercado, tech, casa e mais",
   },
+  {
+    href: "/queda",
+    icon: "💸",
+    title: "Preços caíram",
+    sub: "Queda real no histórico de preços",
+  },
+  {
+    href: "/ranking",
+    icon: "🏅",
+    title: "Mais procuradas",
+    sub: "O que o Brasil mais clicou (30d)",
+  },
 ];
 
 function timeAgo(d: Date): string {
@@ -238,9 +250,17 @@ export default async function OfertasPage() {
       {/* ===== Preco caiu ===== */}
       {drops.length > 0 && (
         <section className="mx-auto mt-8 w-full max-w-4xl">
-          <h2 className="mb-3 text-center text-sm font-extrabold uppercase tracking-widest text-zinc-500">
-            💸 Preço caiu de verdade
-          </h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-extrabold uppercase tracking-widest text-zinc-500">
+              💸 Preço caiu de verdade
+            </h2>
+            <Link
+              href="/queda"
+              className="text-xs font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              Ver todas →
+            </Link>
+          </div>
           <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin]">
             {drops.map((p) => (
               <div key={p.id} className="w-40 shrink-0 sm:w-44">

@@ -144,6 +144,7 @@ export default async function ProductPage({
           : null;
   const baseWhere: Prisma.ProductWhereInput = {
     active: true,
+    isRx: false,
     ...(prefix ? { externalId: { startsWith: prefix } } : {}),
     AND: [
       { OR: [{ price: null }, { price: { not: 0 } }] },
