@@ -68,7 +68,7 @@ const LINKS = [
     sub: "Lançamentos fresquinhos",
   },
   {
-    href: "/ofertas#categorias",
+    href: "/categorias",
     icon: "📂",
     title: "Ver por categoria",
     sub: "Mercado, tech, casa e mais",

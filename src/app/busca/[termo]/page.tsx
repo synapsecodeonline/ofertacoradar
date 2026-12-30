@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { memoTtl } from "@/lib/memo";
 import { CARD_SELECT } from "@/lib/card-select";
 import { searchTerms, foldTerm } from "@/lib/search-terms";
 import { siteUrl, SITE_NAME } from "@/lib/site";
@@ -50,6 +51,14 @@ function whereFor(folded: string[]): Prisma.ProductWhereInput {
   };
 }
 
+// Count memoizado 5min — generateMetadata e a pagina consultam o
+// mesmo numero; pageviews de crawler nao podem virar 2 ILIKEs/page.
+function countFor(folded: string[]): Promise<number> {
+  return memoTtl(`busca-count:${folded.join("|")}`, 5 * 60_000, async () =>
+    String(await prisma.product.count({ where: whereFor(folded) })),
+  ).then(Number);
+}
+
 // Canonical sempre na forma folded (minuscula, sem acento): /busca/IPhone
 // e /busca/iphone servem o mesmo conteudo — um so canonical evita
 // diluicao por variantes de caixa/acento.
@@ -73,7 +82,7 @@ export async function generateMetadata({
       ? canonicalFor(display)
       : `${canonicalFor(display)}?pagina=${page}`;
 
-  const total = await prisma.product.count({ where: whereFor(folded) });
+  const total = await countFor(folded);
   const n = total.toLocaleString("pt-BR");
   const title = `Ofertas de ${display} — ${n} produtos com desconto`;
   const description = `${n} ofertas de ${display.toLowerCase()} verificadas diariamente — preços atualizados, cupons quando disponíveis e links diretos para comprar com desconto no ${SITE_NAME}.`;
@@ -123,7 +132,7 @@ export default async function BuscaPage({
       take: PAGE_SIZE,
       select: CARD_SELECT,
     }),
-    prisma.product.count({ where }),
+    countFor(folded),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
