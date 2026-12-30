@@ -101,6 +101,10 @@ export async function upsertByExternalId(
   const touch = { ...rest, updatedAt: new Date() };
 
   let result: UpsertResult;
+  // id do produto que de fato recebeu o upsert — no caminho anti-dupe
+  // ele NAO e o dono do externalId recebido (o PriceHistory abaixo
+  // depende disso; sem o id certo a queda de preco nunca e gravada).
+  let resolvedId: number | null = null;
   const urlChanged = await prisma.product.updateMany({
     where: { externalId: p.externalId, url: { not: p.url } },
     data: { ...touch, active: true },
@@ -123,7 +127,7 @@ export async function upsertByExternalId(
         where: {
           active: true,
           merchant,
-          title: p.title,
+          title,
           externalId: { startsWith: `${family}:` },
         },
         select: { id: true },
@@ -133,6 +137,7 @@ export async function upsertByExternalId(
           where: { id: dupe.id },
           data: touch,
         });
+        resolvedId = dupe.id;
         result = "updated";
       } else {
         // Anti-duplicata CROSS-SOURCE: mesmo título (case-insensitive)
@@ -170,20 +175,30 @@ export async function upsertByExternalId(
   // So grava quando o preco MUDA vs o ultimo registro — antes cada sync
   // inseria 1 linha/produto/dia (~20k/dia) e crescia o banco sem necessidade.
   if (p.price != null && p.externalId) {
-    await prisma
-      .$executeRaw`
-        INSERT INTO "ofertacoradar"."PriceHistory" ("productId", "price")
-        SELECT p.id, ${p.price}
-        FROM "ofertacoradar"."Product" p
-        WHERE p."externalId" = ${p.externalId}
-          AND (
+    // Resolve o id REAL do produto: no caminho anti-dupe o externalId
+    // recebido nao tem linha propria — o dono e o produto casado por
+    // titulo. Sem isso o PriceHistory nunca era gravado p/ dedupados.
+    const pidRows = await prisma.$queryRaw<{ id: number }[]>`
+      SELECT id FROM "ofertacoradar"."Product"
+      WHERE "externalId" = ${p.externalId} OR id = ${resolvedId ?? -1}
+      ORDER BY (id = ${resolvedId ?? -1}) DESC
+      LIMIT 1
+    `;
+    const pid = pidRows[0]?.id;
+    if (pid) {
+      await prisma
+        .$executeRaw`
+          INSERT INTO "ofertacoradar"."PriceHistory" ("productId", "price")
+          SELECT ${pid}, ${p.price}
+          WHERE (
             SELECT h.price FROM "ofertacoradar"."PriceHistory" h
-            WHERE h."productId" = p.id
+            WHERE h."productId" = ${pid}
             ORDER BY h."recordedAt" DESC, h.id DESC
             LIMIT 1
           ) IS DISTINCT FROM ${p.price}
-      `
-      .catch(() => {});
+        `
+        .catch(() => {});
+    }
     await prisma
       .$executeRaw`
         INSERT INTO "ofertacoradar"."SyncState" (key, phase)
