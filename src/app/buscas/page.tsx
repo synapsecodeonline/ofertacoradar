@@ -82,7 +82,7 @@ export default async function BuscasPage() {
           {terms.map((t, i) => (
             <Link
               key={t.term}
-              href={`/?q=${encodeURIComponent(t.term)}#catalogo`}
+              href={`/busca/${encodeURIComponent(t.term)}`}
               className="group flex items-center gap-3 rounded-xl border border-zinc-200/80 bg-white px-4 py-3 transition-all hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-emerald-700"
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-extrabold text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">

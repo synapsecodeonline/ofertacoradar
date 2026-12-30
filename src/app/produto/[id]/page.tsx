@@ -219,7 +219,7 @@ export default async function ProductPage({
                   "@type": "ListItem",
                   position: 2,
                   name: categoryLabel(product.category),
-                  item: `${siteUrl()}/?categoria=${encodeURIComponent(canonicalCategory(product.category))}`,
+                  item: `${siteUrl()}/categoria/${canonicalCategory(product.category)}`,
                 },
               ]
             : []),
@@ -250,7 +250,7 @@ export default async function ProductPage({
         {product.category ? (
           <>
             <Link
-              href={`/?categoria=${encodeURIComponent(canonicalCategory(product.category))}`}
+              href={`/categoria/${canonicalCategory(product.category)}`}
               className="transition-colors hover:text-emerald-600"
             >
               {categoryLabel(product.category)}
@@ -296,7 +296,7 @@ export default async function ProductPage({
           <div className="flex flex-col gap-2.5">
           {product.category && (
             <Link
-              href={`/?categoria=${encodeURIComponent(canonicalCategory(product.category))}`}
+              href={`/categoria/${canonicalCategory(product.category)}`}
               className="w-fit rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
             >
               {categoryLabel(product.category)}
@@ -547,7 +547,7 @@ export default async function ProductPage({
             </h2>
             {product.category && (
               <Link
-                href={`/?categoria=${encodeURIComponent(canonicalCategory(product.category))}`}
+                href={`/categoria/${canonicalCategory(product.category)}`}
                 className="text-sm font-semibold text-emerald-600 transition-colors hover:text-emerald-700"
               >
                 Ver todas →

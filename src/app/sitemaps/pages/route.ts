@@ -5,6 +5,7 @@ import {
   subtypesFor,
 } from "@/lib/categories";
 import { listLojas } from "@/lib/lojas";
+import { topSearches } from "@/lib/searches";
 import { prisma } from "@/lib/db";
 import { memoTtl } from "@/lib/memo";
 
@@ -78,6 +79,13 @@ export async function GET() {
     // no catalogo (subtype e slug definido em categories.ts) e com
     // catalogo minimo — evita milhares de URLs finas.
     ...(await subtypeUrls(base)),
+    // Landings de busca (/busca/termo): so os termos com demanda real
+    // (topSearches vem dos pageviews ?q= dos ultimos 30d).
+    ...(await topSearches(40)).map((t) => ({
+      loc: `${base}/busca/${encodeURIComponent(t.term)}`,
+      changefreq: "weekly",
+      priority: 0.5,
+    })),
     // Landing pages de loja (SEO): so as com catalogo minimo p/ nao
     // inflar o sitemap com paginas vazias/finas.
     ...(await listLojas())

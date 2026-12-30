@@ -9,11 +9,21 @@ export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 24;
 
-export const metadata: Metadata = {
-  title: `Mais procuradas — ranking das ofertas mais clicadas | ${SITE_NAME}`,
-  description: `O ranking das ofertas que os brasileiros mais clicaram nos últimos 30 dias. Preços verificados diariamente, sem pegadinha.`,
-  alternates: { canonical: "/ranking" },
-};
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ pagina?: string }>;
+}): Promise<Metadata> {
+  const { pagina } = await searchParams;
+  const page = Math.max(1, Number(pagina) || 1);
+  return {
+    title: `Mais procuradas — ranking das ofertas mais clicadas | ${SITE_NAME}`,
+    description: `O ranking das ofertas que os brasileiros mais clicaram nos últimos 30 dias. Preços verificados diariamente, sem pegadinha.`,
+    alternates: {
+      canonical: page === 1 ? "/ranking" : `/ranking?pagina=${page}`,
+    },
+  };
+}
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 

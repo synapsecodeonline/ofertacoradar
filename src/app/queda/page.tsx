@@ -10,11 +10,21 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 24;
 const DAYS = 30;
 
-export const metadata: Metadata = {
-  title: `Preços caíram — ofertas com queda real de preço | ${SITE_NAME}`,
-  description: `Produtos cujo preço caiu de verdade nos últimos ${DAYS} dias, medido no histórico de preços. Economize comprando na baixa.`,
-  alternates: { canonical: "/queda" },
-};
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ pagina?: string }>;
+}): Promise<Metadata> {
+  const { pagina } = await searchParams;
+  const page = Math.max(1, Number(pagina) || 1);
+  return {
+    title: `Preços caíram — ofertas com queda real de preço | ${SITE_NAME}`,
+    description: `Produtos cujo preço caiu de verdade nos últimos ${DAYS} dias, medido no histórico de preços. Economize comprando na baixa.`,
+    alternates: {
+      canonical: page === 1 ? "/queda" : `/queda?pagina=${page}`,
+    },
+  };
+}
 
 export default async function QuedaPage({
   searchParams,
