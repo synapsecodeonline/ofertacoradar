@@ -20,7 +20,17 @@ export async function GET(
   const xml = await memoTtl(`sitemap-prod:${n}`, 30 * 60_000, async () => {
   const base = siteUrl();
   const products = await prisma.product.findMany({
-    where: { active: true, isRx: false },
+    // So ofertas vivas no sitemap: expiradas/sem preco/imagem nao
+    // devem consumir crawl budget (mesmos filtros das listagens).
+    where: {
+      active: true,
+      isRx: false,
+      imageUrl: { not: null },
+      AND: [
+        { OR: [{ price: null }, { price: { not: 0 } }] },
+        { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+      ],
+    },
     select: { id: true, updatedAt: true },
     orderBy: { updatedAt: "desc" },
     skip: n * SITEMAP_PAGE_SIZE,

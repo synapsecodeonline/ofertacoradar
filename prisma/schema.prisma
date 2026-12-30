@@ -134,6 +134,21 @@ model Subscriber {
   @@schema("ofertacoradar")
 }
 
+// "Avise-me se o preco baixar" por produto: um email pode seguir
+// VARIOS produtos (Subscriber.email e unique — nao cabia la).
+// O job diario price-alerts.ts compara o preco atual com o baseline
+// (preco na inscricao) e dispara email Resend na queda.
+model PriceAlert {
+  id        Int      @id @default(autoincrement())
+  email     String
+  productId Int
+  createdAt DateTime @default(now())
+
+  @@unique([email, productId])
+  @@index([productId])
+  @@schema("ofertacoradar")
+}
+
 // "Avise-me quando tiver": usuario buscou termo sem resultado e
 // deixou email. O job diario roda scrape direcionado com o termo
 // e dispara email quando o produto entra no catalogo.

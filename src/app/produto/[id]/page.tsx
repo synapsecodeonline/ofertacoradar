@@ -6,12 +6,13 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { maybeSyncLomadee, maybeSyncML } from "@/lib/syncer";
 import { maybeSyncAmazon } from "@/lib/amazon";
-import { cleanTitle, discountPercent, formatPrice, imgSrc } from "@/lib/format";
+import { cleanTitle, discountPercent, formatPrice, imgSrc, merchantSlug } from "@/lib/format";
 import { urgencyLabel } from "@/lib/urgency";
 import { categoryLabel, canonicalCategory } from "@/lib/categories";
 import { siteUrl, SITE_NAME } from "@/lib/site";
 import CopyCoupon from "@/components/CopyCoupon";
 import CountdownTimer from "@/components/CountdownTimer";
+import PriceChart from "@/components/PriceChart";
 import ProductCard from "@/components/ProductCard";
 import { CARD_SELECT } from "@/lib/card-select";
 import { IconArrowRight, IconCheck, IconFlame, IconShield, IconTag } from "@/components/Icons";
@@ -89,7 +90,7 @@ export default async function ProductPage({
     product.endsAt && product.endsAt.getTime() - Date.now() < 7 * 86_400_000;
 
   // Prova social real: cliques registrados em /ir/[id]
-  const [totalClicks, lowAgg, lowState] = await Promise.all([
+  const [totalClicks, lowAgg, lowState, priceHistory] = await Promise.all([
     prisma.click.count({ where: { productId: product.id } }),
     // Menor preco do historico (tabela PriceHistory apos migracao)
     prisma.priceHistory
@@ -104,6 +105,13 @@ export default async function ProductPage({
           .findUnique({ where: { key: `lp:${product.externalId}` } })
           .catch(() => null)
       : Promise.resolve(null),
+    // Historico de preco p/ o grafico (mais recente primeiro; inverte na render)
+    prisma.priceHistory.findMany({
+      where: { productId: product.id },
+      orderBy: { recordedAt: "desc" },
+      take: 120,
+      select: { price: true, recordedAt: true },
+    }),
   ]);
   const lowestEver =
     lowAgg?._min?.price ??
@@ -295,9 +303,12 @@ export default async function ProductPage({
             {displayTitle}
           </h1>
           {product.merchant && (
-            <span className="inline-flex w-fit items-center rounded-full bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+            <Link
+              href={`/loja/${merchantSlug(product.merchant)}`}
+              className="inline-flex w-fit items-center rounded-full bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-600 transition-colors hover:bg-emerald-100 hover:text-emerald-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-300"
+            >
               {product.merchant}
-            </span>
+            </Link>
           )}
 
           {(product.price != null ||
@@ -379,6 +390,15 @@ export default async function ProductPage({
             <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
               {product.description}
             </p>
+          )}
+
+          {priceHistory.length >= 2 && (
+            <div className="rounded-2xl border border-zinc-200/70 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
+              <p className="mb-3 text-xs font-extrabold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+                Histórico de preço
+              </p>
+              <PriceChart points={priceHistory} currency={product.currency} />
+            </div>
           )}
           </div>
 

@@ -5,6 +5,8 @@ import { prisma } from "@/lib/db";
 import ProductCard from "@/components/ProductCard";
 import { CARD_SELECT } from "@/lib/card-select";
 import { CATEGORY_ORDER, categoryLabel, canonicalCategory } from "@/lib/categories";
+import { listLojas } from "@/lib/lojas";
+import { recentPriceDrops } from "@/lib/price-drops";
 import { SITE_NAME, SITE_TAGLINE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +88,7 @@ function timeAgo(d: Date): string {
 export default async function OfertasPage() {
   const now = new Date();
   const in24h = new Date(now.getTime() + 24 * 3_600_000);
-  const [products, total, endingSoon, syncStates] = await Promise.all([
+  const [products, total, endingSoon, syncStates, drops] = await Promise.all([
     prisma.product.findMany({
       where: WHERE,
       orderBy: [{ discountPct: { sort: "desc", nulls: "last" } }, { id: "desc" }],
@@ -107,6 +109,7 @@ export default async function OfertasPage() {
       where: { key: { in: ["main", "ml", "amazon"] } },
       select: { lastCycleAt: true },
     }),
+    recentPriceDrops(8),
   ]);
 
   const lastSync = syncStates
@@ -232,6 +235,22 @@ export default async function OfertasPage() {
         </section>
       )}
 
+      {/* ===== Preco caiu ===== */}
+      {drops.length > 0 && (
+        <section className="mx-auto mt-8 w-full max-w-4xl">
+          <h2 className="mb-3 text-center text-sm font-extrabold uppercase tracking-widest text-zinc-500">
+            💸 Preço caiu de verdade
+          </h2>
+          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin]">
+            {drops.map((p) => (
+              <div key={p.id} className="w-40 shrink-0 sm:w-44">
+                <ProductCard product={p} dropPct={p.dropPct} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* ===== Categorias ===== */}
       <section id="categorias" className="mx-auto mt-10 w-full max-w-3xl scroll-mt-6">
         <h2 className="mb-3 text-center text-sm font-extrabold uppercase tracking-widest text-zinc-500">
@@ -249,6 +268,9 @@ export default async function OfertasPage() {
           ))}
         </div>
       </section>
+
+      {/* ===== Lojas ===== */}
+      <LojasSection />
 
       {/* ===== Ofertas em destaque ===== */}
       <section className="mt-10">
@@ -277,5 +299,34 @@ export default async function OfertasPage() {
         </p>
       </footer>
     </div>
+  );
+}
+
+// Secao de lojas: links internos p/ as landing pages /loja/[slug]
+// (SEO) — o Google descobre as URLs pelo sitemap, mas links internos
+// distribuem relevancia melhor.
+async function LojasSection() {
+  const lojas = (await listLojas()).filter((l) => l.count >= 5).slice(0, 30);
+  if (lojas.length === 0) return null;
+  return (
+    <section className="mx-auto mt-10 w-full max-w-4xl">
+      <h2 className="mb-3 text-center text-sm font-extrabold uppercase tracking-widest text-zinc-500">
+        🛍️ Ofertas por loja
+      </h2>
+      <div className="flex flex-wrap justify-center gap-2">
+        {lojas.map((l) => (
+          <Link
+            key={l.slug}
+            href={`/loja/${l.slug}`}
+            className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-600 transition-colors hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-emerald-400"
+          >
+            {l.merchant}
+            <span className="ml-1 text-zinc-400 dark:text-zinc-500">
+              ({l.count.toLocaleString("pt-BR")})
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }

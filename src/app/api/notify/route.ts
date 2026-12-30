@@ -59,10 +59,18 @@ export async function POST(req: Request) {
         return Response.json({ ok: true });
       }
       if (productId) {
+        // Alerta de preco por produto: tabela propria (email pode
+        // seguir varios produtos — Subscriber.email e unique).
+        await prisma.priceAlert.upsert({
+          where: { email_productId: { email, productId } },
+          create: { email, productId },
+          update: {},
+        });
+        // Garante o email na lista do digest semanal tambem.
         await prisma.subscriber.upsert({
           where: { email },
-          create: { email, productId },
-          update: { productId },
+          create: { email },
+          update: {},
         });
       } else {
         await prisma.subscriber.upsert({

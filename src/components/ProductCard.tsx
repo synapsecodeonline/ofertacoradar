@@ -13,10 +13,13 @@ export default async function ProductCard({
   product,
   clicks,
   showSource = false,
+  dropPct,
 }: {
   product: CardProduct;
   clicks?: number;
   showSource?: boolean;
+  // Queda de preco real detectada (PriceHistory) — badge "caiu X%".
+  dropPct?: number;
 }) {
   const logo = await merchantLogo(product.merchant);
   const isAmazon =
@@ -45,6 +48,11 @@ export default async function ProductCard({
     >
       {/* Imagem */}
       <div className="relative aspect-square bg-zinc-50 dark:bg-zinc-950">
+        {dropPct != null && dropPct > 0 && (
+          <span className="absolute bottom-2 right-2 z-10 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white shadow">
+            ▼ caiu {Math.round(dropPct)}%
+          </span>
+        )}
         {product.imageUrl ? (
           <Image
             src={imgSrc(product.imageUrl)!}

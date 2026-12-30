@@ -50,3 +50,19 @@ describe("decodeEntities", () => {
     expect(decodeEntities("&quot;Smart&quot;")).toContain('"');
   });
 });
+
+describe("merchantSlug", () => {
+  it("gera slug url-safe de nomes de loja", async () => {
+    const { merchantSlug } = await import("./format");
+    expect(merchantSlug("Mercado Livre")).toBe("mercado-livre");
+    expect(merchantSlug("Lojas Americanas")).toBe("lojas-americanas");
+    expect(merchantSlug("Pão de Açúcar")).toBe("pao-de-acucar");
+    expect(merchantSlug("C&A")).toBe("c-a");
+    expect(merchantSlug("Shop.123")).toBe("shop-123");
+  });
+  it("colapsa espacos e pontuacao, remove acentos", async () => {
+    const { merchantSlug } = await import("./format");
+    expect(merchantSlug("  Net  Shoes!! ")).toBe("net-shoes");
+    expect(merchantSlug("Zattini")).toBe("zattini");
+  });
+});

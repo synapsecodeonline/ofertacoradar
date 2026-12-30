@@ -12,7 +12,19 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const xml = await memoTtl("sitemap-index", 10 * 60_000, async () => {
   const base = siteUrl();
-  const total = await prisma.product.count({ where: { active: true } });
+  // Mesmo recorte do sub-sitemap de produtos (so ofertas vivas) —
+  // sem isso o indice superestima paginas e gera urlsets vazios.
+  const total = await prisma.product.count({
+    where: {
+      active: true,
+      isRx: false,
+      imageUrl: { not: null },
+      AND: [
+        { OR: [{ price: null }, { price: { not: 0 } }] },
+        { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+      ],
+    },
+  });
   const pages = Math.max(1, Math.ceil(total / SITEMAP_PAGE_SIZE));
   const children = [
     `${base}/sitemaps/pages`,

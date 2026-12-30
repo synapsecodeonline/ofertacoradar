@@ -25,10 +25,19 @@ function introFor(slug: string, count: number): string {
 
 export async function generateMetadata({
   params,
-}: PageProps<"/categoria/[slug]">): Promise<Metadata> {
+  searchParams,
+}: PageProps<"/categoria/[slug]"> & {
+  searchParams: Promise<{ pagina?: string }>;
+}): Promise<Metadata> {
   const { slug } = await params;
+  const { pagina } = await searchParams;
   const cat = canonicalCategory(slug);
   if (!cat || !CATEGORY_ORDER.includes(cat)) return {};
+  const page = Math.max(1, Number(pagina) || 1);
+  const canonical =
+    page === 1
+      ? `${siteUrl()}/categoria/${cat}`
+      : `${siteUrl()}/categoria/${cat}?pagina=${page}`;
   const count = await prisma.product.count({
     where: {
       active: true,
@@ -42,12 +51,20 @@ export async function generateMetadata({
   return {
     title: `Ofertas de ${label} — ${count.toLocaleString("pt-BR")} produtos com desconto`,
     description: introFor(cat, count),
-    alternates: { canonical: `${siteUrl()}/categoria/${cat}` },
+    alternates: { canonical },
     openGraph: {
       type: "website",
       locale: "pt_BR",
       title: `Ofertas de ${label} | ${SITE_NAME}`,
       description: introFor(cat, count),
+      images: [
+        {
+          url: `/api/og?t=${encodeURIComponent(`Ofertas de ${label}`)}`,
+          width: 1200,
+          height: 630,
+          alt: `Ofertas de ${label} | ${SITE_NAME}`,
+        },
+      ],
     },
   };
 }
@@ -95,21 +112,43 @@ export default async function CategoryPage({
 
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "CollectionPage",
-    name: `Ofertas de ${label}`,
-    description: intro,
-    url: `${siteUrl()}/categoria/${cat}`,
-    isPartOf: { "@type": "WebSite", name: SITE_NAME, url: siteUrl() },
-    mainEntity: {
-      "@type": "ItemList",
-      numberOfItems: total,
-      itemListElement: items.slice(0, 10).map((p, i) => ({
-        "@type": "ListItem",
-        position: i + 1,
-        url: `${siteUrl()}/produto/${p.id}`,
-        name: p.title,
-      })),
-    },
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        name: `Ofertas de ${label}`,
+        description: intro,
+        url: `${siteUrl()}/categoria/${cat}`,
+        isPartOf: { "@type": "WebSite", name: SITE_NAME, url: siteUrl() },
+        mainEntity: {
+          "@type": "ItemList",
+          numberOfItems: total,
+          itemListElement: items.slice(0, 10).map((p, i) => ({
+            "@type": "ListItem",
+            position: i + 1,
+            url: `${siteUrl()}/produto/${p.id}`,
+            name: p.title,
+          })),
+        },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Início", item: siteUrl() },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Ofertas",
+            item: `${siteUrl()}/ofertas`,
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: label,
+            item: `${siteUrl()}/categoria/${cat}`,
+          },
+        ],
+      },
+    ],
   };
 
   return (

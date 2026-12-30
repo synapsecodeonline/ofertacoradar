@@ -36,24 +36,35 @@ export async function GET(request: Request) {
             active: true,
             isRx: false,
             imageUrl: { not: null },
-            ...(maxPrice > 0 ? { price: { lte: maxPrice } } : {}),
-            ...(categoria ? { category: { contains: categoria, mode: "insensitive" as const } } : {}),
-            // Recall: todos os termos no searchText OU o termo bater na
-            // categoria. Sem q (browse puro por categoria), OR some.
-            ...(qTerms.length
-              ? {
-                  OR: [
+            AND: [
+              // So ofertas vivas: sem expiradas/zeradas no autocomplete
+              // (retention purga semanal — sem isso sugestao aponta
+              // p/ oferta morta por dias).
+              { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+              { OR: [{ price: null }, { price: { not: 0 } }] },
+              ...(maxPrice > 0 ? [{ price: { lte: maxPrice } }] : []),
+              ...(categoria
+                ? [{ category: { contains: categoria, mode: "insensitive" as const } }]
+                : []),
+              // Recall: todos os termos no searchText OU o termo bater na
+              // categoria. Sem q (browse puro por categoria), OR some.
+              ...(qTerms.length
+                ? [
                     {
-                      AND: qTerms.map((t) => ({
-                        searchText: { contains: t, mode: "insensitive" as const },
-                      })),
+                      OR: [
+                        {
+                          AND: qTerms.map((t) => ({
+                            searchText: { contains: t, mode: "insensitive" as const },
+                          })),
+                        },
+                        ...qTerms.map((t) => ({
+                          category: { contains: t, mode: "insensitive" as const },
+                        })),
+                      ],
                     },
-                    ...qTerms.map((t) => ({
-                      category: { contains: t, mode: "insensitive" as const },
-                    })),
-                  ],
-                }
-              : {}),
+                  ]
+                : []),
+            ],
           },
           select: {
             id: true,

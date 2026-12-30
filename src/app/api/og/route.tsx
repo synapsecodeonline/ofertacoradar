@@ -5,7 +5,11 @@ export const dynamic = "force-dynamic";
 
 // Imagem Open Graph padrao do site (1200x630) — usada em
 // compartilhamentos quando a pagina nao define imagem propria.
-export async function GET() {
+// ?t=<texto> troca o titulo (paginas de loja/categoria); sanitizado.
+export async function GET(req: Request) {
+  const t = new URL(req.url).searchParams.get("t")?.slice(0, 60).trim();
+  const title = t || SITE_NAME;
+  const tagline = t ? "Ofertas verificadas diariamente" : SITE_TAGLINE;
   return new ImageResponse(
     (
       <div
@@ -29,7 +33,7 @@ export async function GET() {
             letterSpacing: -2,
           }}
         >
-          {SITE_NAME}
+          {title}
         </div>
         <div
           style={{
@@ -40,7 +44,7 @@ export async function GET() {
             color: "#a7f3d0",
           }}
         >
-          {SITE_TAGLINE}
+          {tagline}
         </div>
         <div
           style={{

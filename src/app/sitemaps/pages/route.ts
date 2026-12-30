@@ -1,5 +1,6 @@
 import { siteUrl } from "@/lib/site";
 import { CATEGORY_ORDER } from "@/lib/categories";
+import { listLojas } from "@/lib/lojas";
 import { memoTtl } from "@/lib/memo";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,16 @@ export async function GET() {
       changefreq: "daily",
       priority: 0.7,
     })),
+    // Landing pages de loja (SEO): so as com catalogo minimo p/ nao
+    // inflar o sitemap com paginas vazias/finas.
+    ...(await listLojas())
+      .filter((l) => l.count >= 10)
+      .slice(0, 120)
+      .map((l) => ({
+        loc: `${base}/loja/${l.slug}`,
+        changefreq: "daily",
+        priority: 0.6,
+      })),
   ];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

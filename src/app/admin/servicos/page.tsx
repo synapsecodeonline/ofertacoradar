@@ -94,7 +94,7 @@ export default async function ServicosPage() {
      FROM "ofertacoradar"."Product" GROUP BY 1 ORDER BY n DESC`,
   )) as { fonte: string; n: bigint; last: Date | null }[];
 
-  const [syncStates, deadLinksRow, kitRow, subsTotal, scrapeReqMl, scrapeReqAmz, scrapeMl, scrapeAmz, scrapeLogMl, scrapeLogAmz] =
+  const [syncStates, deadLinksRow, kitRow, subsTotal, scrapeReqMl, scrapeReqAmz, scrapeMl, scrapeAmz, scrapeLogMl, scrapeLogAmz, priceAlertsRow] =
     await Promise.all([
       prisma.syncState.findMany(),
       prisma.scriptState.findUnique({ where: { key: "dead-links" } }).catch(() => null),
@@ -106,8 +106,12 @@ export default async function ServicosPage() {
       prisma.scriptState.findUnique({ where: { key: "scrape:amz" } }).catch(() => null),
       prisma.scriptState.findUnique({ where: { key: "scrape-log:ml" } }).catch(() => null),
       prisma.scriptState.findUnique({ where: { key: "scrape-log:amz" } }).catch(() => null),
+      prisma.scriptState.findUnique({ where: { key: "price-alerts" } }).catch(() => null),
     ]);
   const deadLinks = Array.isArray(deadLinksRow?.value) ? (deadLinksRow!.value as string[]).length : 0;
+  const priceAlerts = priceAlertsRow?.value as
+    | { at?: string; emails?: number; alertas?: number }
+    | null;
 
   // ---- status dos syncs (mesma lógica do /admin) ----
   const SYNC_SOURCES: Record<string, string> = {
@@ -282,6 +286,14 @@ export default async function ServicosPage() {
               <span>Subscribers: <b>{subsTotal.toLocaleString("pt-BR")}</b></span>
               <span>Links mortos bloqueados (tombstone): <b>{deadLinks.toLocaleString("pt-BR")}</b></span>
               <span>Kit enviado: <b>{kitRow ? "sim" : "não"}</b></span>
+              <span>
+                Alertas de preço:{" "}
+                <b>
+                  {priceAlerts?.at
+                    ? `${priceAlerts.emails ?? 0} e-mail(s) · ${timeAgo(new Date(priceAlerts.at), now)}`
+                    : "nunca rodou"}
+                </b>
+              </span>
             </div>
           </div>
         </Card>

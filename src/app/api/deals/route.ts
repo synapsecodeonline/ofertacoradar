@@ -21,6 +21,7 @@ export async function GET(request: Request) {
           imageUrl: { not: null },
           price: { gt: 0 },
           discountPct: { gte: 5 },
+          OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }],
         },
         select: {
           id: true,

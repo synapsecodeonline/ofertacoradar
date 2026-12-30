@@ -109,3 +109,15 @@ export function decodeEntities(s: string): string {
     })
     .replace(/&([a-zA-Z]+);/g, (m, e) => named[e] ?? m);
 }
+
+// Slug de loja para /loja/[slug]: minusculo, sem acento, so [a-z0-9-].
+// "Mercado Livre" -> "mercado-livre", "Lojas Americanas" -> "lojas-americanas".
+export function merchantSlug(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}

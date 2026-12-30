@@ -22,6 +22,7 @@ import SaleBanner from "@/components/SaleBanner";
 import { Suspense } from "react";
 import { memoTtl } from "@/lib/memo";
 import { searchTerms, foldTerm } from "@/lib/search-terms";
+import { recentPriceDrops } from "@/lib/price-drops";
 
 const PAGE_SIZE = 48;
 
@@ -58,6 +59,7 @@ type Tab = keyof typeof TABS;
 const ORDENS = {
   desconto: { discountPct: { sort: "desc", nulls: "last" } },
   recentes: { createdAt: "desc" },
+  terminando: { endsAt: { sort: "asc", nulls: "last" } },
   "menor-preco": { price: { sort: "asc", nulls: "last" } },
   "maior-preco": { price: { sort: "desc", nulls: "last" } },
 } as const;
@@ -93,6 +95,9 @@ export async function HomeExperience({
   const merchant = typeof loja === "string" ? loja : "";
   const ordemRaw = typeof ordemParam === "string" ? ordemParam : "";
   const ordem: Ordem | "" = ordemRaw in ORDENS ? (ordemRaw as Ordem) : "";
+  // ?ordem=populares: ordena por cliques reais (30d) — precisa de SQL
+  // raw (orderBy do Prisma nao ordena por count de relacao).
+  const isPopulares = !isCouponTab && ordemRaw === "populares";
   // ?bf=1 — visao de ofertas: so produtos com desconto real (>=10%),
   // ordenados pelo score de atratividade. Destino do banner sazonal.
   const bf = bfParam === "1" || bfParam === "true";
@@ -266,15 +271,25 @@ export async function HomeExperience({
               p."couponCode", p."endsAt"
             FROM "ofertacoradar"."Product" p
             WHERE ${Prisma.join(interleaveConds, " AND ")}
-            ORDER BY
-              (COALESCE(p."discountPct", 0) + CASE
-                WHEN p."discountPct" > 0 AND p."externalId" LIKE 'ml:%' THEN 12
-                WHEN p."discountPct" > 0 AND p."externalId" LIKE 'amz:%' THEN 12
-                WHEN p."discountPct" > 0 AND p."externalId" LIKE 'camp-lomadee:%' THEN 5
-                ELSE 0
-              END) DESC,
-              p."discountPct" DESC NULLS LAST,
-              p.id DESC
+            ORDER BY ${Prisma.join(
+              isPopulares
+                ? [
+                    Prisma.sql`(SELECT COUNT(*) FROM "ofertacoradar"."Click" c WHERE c."productId" = p.id AND c."createdAt" >= now() - interval '30 days') DESC`,
+                    Prisma.sql`p."discountPct" DESC NULLS LAST`,
+                    Prisma.sql`p.id DESC`,
+                  ]
+                : [
+                    Prisma.sql`(COALESCE(p."discountPct", 0) + CASE
+                      WHEN p."discountPct" > 0 AND p."externalId" LIKE 'ml:%' THEN 12
+                      WHEN p."discountPct" > 0 AND p."externalId" LIKE 'amz:%' THEN 12
+                      WHEN p."discountPct" > 0 AND p."externalId" LIKE 'camp-lomadee:%' THEN 5
+                      ELSE 0
+                    END) DESC`,
+                    Prisma.sql`p."discountPct" DESC NULLS LAST`,
+                    Prisma.sql`p.id DESC`,
+                  ],
+              ", ",
+            )}
             LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}
           `,
       prisma.product.count({ where: listWhere }),
@@ -464,7 +479,7 @@ export async function HomeExperience({
     category,
     subtype,
     merchant.toLowerCase(),
-    ordem,
+    ordem || (isPopulares ? "populares" : ""),
     String(page),
     bf ? "bf" : "",
   ].join("|");
@@ -487,6 +502,19 @@ export async function HomeExperience({
     if (typeof e === "string") p.endsAt = new Date(e);
   }
 
+  // Rail "Preco caiu": so na visao limpa da aba Produtos (sem busca,
+  // filtro ou paginacao) — com filtro ativo o usuario esta caçando
+  // outra coisa. A query tem cache proprio de 10min na lib.
+  const showDrops =
+    !dayOnly &&
+    !isCouponTab &&
+    page === 1 &&
+    !query &&
+    !category &&
+    !merchant &&
+    !bf;
+  const priceDrops = showDrops ? await recentPriceDrops(12) : [];
+
   const {
     items,
     total,
@@ -496,6 +524,9 @@ export async function HomeExperience({
     subtypeFacets,
     clickEntries,
   } = bundle;
+
+  const itemIds = new Set(items.map((p) => p.id));
+  const drops = priceDrops.filter((d) => !itemIds.has(d.id)).slice(0, 8);
 
   // Contagem por subtipo dentro da categoria ativa (veio no batch)
   const subtypeCounts = new Map(
@@ -512,7 +543,7 @@ export async function HomeExperience({
     if (category) p.set("categoria", category);
     if (category && subtype) p.set("tipo", subtype);
     if (merchant) p.set("loja", merchant);
-    if (ordem) p.set("ordem", ordem);
+    if (ordem || isPopulares) p.set("ordem", isPopulares ? "populares" : ordem);
     if (bf) p.set("bf", "1");
     // Produtos e a aba padrao — so grava ?aba= na aba Cupons
     if (isCouponTab) p.set("aba", "cupons");
@@ -657,12 +688,14 @@ export async function HomeExperience({
             [
               ["", "Em destaque"],
               ["desconto", "Maior desconto"],
+              ["populares", "Mais populares"],
+              ["terminando", "Terminando"],
               ["menor-preco", "Menor preço"],
               ["maior-preco", "Maior preço"],
               ["recentes", "Mais recentes"],
             ] as [string, string][]
           ).map(([key, label]) => {
-            const active = (ordem || "") === key;
+            const active = key === "populares" ? isPopulares : (ordem || "") === key;
             return (
               <HashLink
                 key={key || "destaque"}
@@ -678,6 +711,34 @@ export async function HomeExperience({
             );
           })}
         </nav>
+      )}
+
+      {/* Rail de quedas de preco: produtos cujo preco caiu de verdade
+          nos ultimos 7 dias (PriceHistory). So na home limpa. */}
+      {drops.length > 0 && (
+        <section className="mb-6" aria-label="Produtos com queda de preço">
+          <div className="mb-3 flex items-end justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-emerald-600">
+                💸 Preço caiu de verdade
+              </p>
+              <h2 className="text-lg font-extrabold tracking-tight sm:text-xl">
+                Baixou nos últimos dias
+              </h2>
+            </div>
+          </div>
+          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin]">
+            {drops.map((p) => (
+              <div key={p.id} className="w-40 shrink-0 sm:w-44">
+                <ProductCard
+                  product={p}
+                  clicks={clickMap.get(p.id)}
+                  dropPct={p.dropPct}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {items.length === 0 ? (

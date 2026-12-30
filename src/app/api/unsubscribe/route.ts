@@ -26,6 +26,7 @@ export async function GET(req: Request) {
     await prisma.$transaction([
       prisma.subscriber.deleteMany({ where: { email } }),
       prisma.searchAlert.deleteMany({ where: { email } }),
+      prisma.priceAlert.deleteMany({ where: { email } }),
     ]);
   } catch {
     return new Response(
