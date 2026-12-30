@@ -161,7 +161,9 @@ async function main() {
   console.log(`[price-alerts] ${subs.length} alerta(s) de produto`);
   if (!subs.length) return;
 
-  // agrupa por produto — um email por produto com todos os destinatarios
+  // agrupa por produto — estado e checado 1x por produto; o email
+  // sai por inscrito (link de descadastro e individual). Sequencial
+  // de proposito: volume baixo e Resend free tem teto de req/s.
   const byProduct = new Map<number, Sub[]>();
   for (const s of subs) {
     const g = byProduct.get(s.productId) ?? [];

@@ -13,6 +13,7 @@ import { prisma } from "../src/lib/db";
 import { siteUrl, SITE_NAME, SITE_TAGLINE } from "../src/lib/site";
 import { formatPrice } from "../src/lib/format";
 import { recentPriceDrops } from "../src/lib/price-drops";
+import { topClicked } from "../src/lib/ranking";
 import type { CardProduct } from "../src/lib/card-select";
 
 const DIGEST_MAX = Math.max(
@@ -101,6 +102,11 @@ async function main() {
   const pickIds = new Set(picks.map((p) => p.id));
   const drops = dropsAll.filter((d) => !pickIds.has(d.id)).slice(0, 3);
 
+  // Mais procuradas da semana (cliques reais 30d) — prova social.
+  const hot = (await topClicked({ limit: 8 })).items.filter(
+    (p) => !pickIds.has(p.id) && !drops.some((d) => d.id === p.id),
+  ).slice(0, 3);
+
   const subs = await prisma.subscriber.findMany({
     select: { email: true },
     orderBy: { id: "asc" },
@@ -158,6 +164,10 @@ async function main() {
       <h2 style="color:#18181b;font-size:16px;margin:26px 0 4px">📉 Preço caiu essa semana</h2>
       <p style="color:#71717a;font-size:12px;margin:0 0 8px">Quedas reais detectadas no histórico de preços — não é âncora inflada.</p>
       <table width="100%" cellpadding="0" cellspacing="0">${drops.map((d, i) => itemHtml(d, i)).join("")}</table>` : ""}
+      ${hot.length ? `
+      <h2 style="color:#18181b;font-size:16px;margin:26px 0 4px">🔥 O que todo mundo está comprando</h2>
+      <p style="color:#71717a;font-size:12px;margin:0 0 8px">As ofertas mais clicadas nos últimos 30 dias.</p>
+      <table width="100%" cellpadding="0" cellspacing="0">${hot.map((p, i) => itemHtml(p, i)).join("")}</table>` : ""}
       <p style="margin-top:20px;text-align:center">
         <a href="${base}/?src=digest" style="display:inline-block;background:#18181b;color:#fff;text-decoration:none;font-size:13px;font-weight:800;padding:12px 22px;border-radius:11px">Ver todas as ofertas →</a>
       </p>

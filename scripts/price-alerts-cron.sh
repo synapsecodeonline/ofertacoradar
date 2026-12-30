@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cron diario: "avise-me se o preco baixar" — compara o preco atual
-# dos produtos com Subscriber.productId contra o baseline gravado em
+# dos produtos na tabela PriceAlert contra o baseline gravado em
 # ScriptState (pal:{id}) e dispara email Resend quando ha queda >=
 # PRICE_ALERTS_DROP_MIN (default 2%). flock evita execucoes
 # sobrepostas.
