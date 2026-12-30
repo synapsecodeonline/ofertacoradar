@@ -508,7 +508,7 @@ export default async function ProductPage({
           </div>
 
           {/* Captura de email: alerta de queda de preco */}
-          <NotifyForm productId={product.id} />
+          <NotifyForm productId={product.id} currentPrice={product.price} />
 
           {/* Como usar o cupom */}
           {product.couponCode && (

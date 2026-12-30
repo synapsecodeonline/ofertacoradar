@@ -2,8 +2,30 @@
 
 import { useState } from "react";
 
-export default function NotifyForm({ productId }: { productId: number }) {
+// "199,90" | "199.90" | "1.299" | "1299" -> numero. Heuristica pt-BR:
+// virgula e decimal; ponto sozinho so e milhar quando tem exatamente
+// 3 digitos depois ("1.299" -> 1299, mas "199.90" -> 199.90).
+function parseTarget(raw: string): number | null {
+  let s = raw.trim().replace(/[^\d.,]/g, "");
+  if (!s) return null;
+  if (s.includes(",")) {
+    s = s.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+    s = s.replace(/\./g, "");
+  }
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 && n < 10_000_000 ? n : null;
+}
+
+export default function NotifyForm({
+  productId,
+  currentPrice,
+}: {
+  productId: number;
+  currentPrice?: number | null;
+}) {
   const [email, setEmail] = useState("");
+  const [target, setTarget] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "ok" | "err">(
     "idle",
   );
@@ -12,18 +34,30 @@ export default function NotifyForm({ productId }: { productId: number }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (state === "loading") return;
+    const targetPrice = target.trim() ? parseTarget(target) : null;
+    if (target.trim() && targetPrice == null) {
+      setState("err");
+      setMsg("Preço-alvo inválido — use algo como 199,90.");
+      return;
+    }
     setState("loading");
     setMsg("");
     try {
       const res = await fetch("/api/notify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, productId }),
+        body: JSON.stringify({ email, productId, targetPrice }),
       });
       const data = await res.json();
       if (data.ok) {
         setState("ok");
-        setMsg("Pronto! Avisamos você se o preço baixar.");
+        setMsg(
+          data.alreadyAtPrice
+            ? "Esse produto já está nesse preço — aproveite agora!"
+            : targetPrice != null
+              ? "Pronto! Avisamos quando chegar no seu preço."
+              : "Pronto! Avisamos você se o preço baixar.",
+        );
       } else {
         setState("err");
         setMsg(data.error ?? "Não foi possível salvar agora.");
@@ -71,6 +105,21 @@ export default function NotifyForm({ productId }: { productId: number }) {
           {state === "loading" ? "..." : "Avisar"}
         </button>
       </div>
+      <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+        Ou defina um preço-alvo (opcional)
+        <input
+          type="text"
+          inputMode="decimal"
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+          placeholder={
+            currentPrice != null
+              ? `ex: ${currentPrice.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+              : "ex: 199,90"
+          }
+          className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 dark:border-zinc-700 dark:bg-zinc-900"
+        />
+      </label>
       {state === "err" && (
         <p role="alert" className="text-xs font-semibold text-red-600">
           {msg}

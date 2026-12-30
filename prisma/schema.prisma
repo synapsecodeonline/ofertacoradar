@@ -139,11 +139,14 @@ model Subscriber {
 // VARIOS produtos (Subscriber.email e unique — nao cabia la).
 // O job diario price-alerts.ts compara o preco atual com o baseline
 // (preco na inscricao) e dispara email Resend na queda.
+// targetPrice: modo "avise-me quando chegar a R$X" — dispara uma
+// unica vez quando o preco atinge o alvo e o alerta e apagado.
 model PriceAlert {
-  id        Int      @id @default(autoincrement())
-  email     String
-  productId Int
-  createdAt DateTime @default(now())
+  id          Int      @id @default(autoincrement())
+  email       String
+  productId   Int
+  targetPrice Float?
+  createdAt   DateTime @default(now())
 
   @@unique([email, productId])
   @@index([productId])

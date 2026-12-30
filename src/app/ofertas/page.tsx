@@ -343,7 +343,7 @@ async function LojasSection() {
   const lojas = (await listLojas()).filter((l) => l.count >= 5).slice(0, 30);
   if (lojas.length === 0) return null;
   return (
-    <section className="mx-auto mt-10 w-full max-w-4xl">
+    <section id="lojas" className="mx-auto mt-10 w-full max-w-4xl scroll-mt-6">
       <h2 className="mb-3 text-center text-sm font-extrabold uppercase tracking-widest text-zinc-500">
         🛍️ Ofertas por loja
       </h2>

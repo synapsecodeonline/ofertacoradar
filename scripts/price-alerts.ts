@@ -27,6 +27,7 @@ type Sub = {
   id: number;
   email: string;
   productId: number;
+  targetPrice: number | null;
   createdAt: Date;
 };
 
@@ -64,6 +65,73 @@ async function setState(id: number, baseline: number) {
     create: { key: `pal:${id}`, value },
     update: { value },
   });
+}
+
+// Modo preco-alvo: dispara UMA vez quando o preco atinge o valor
+// pedido e apaga o alerta (cumprido). Template separado — a mensagem
+// e "chegou no preco que voce queria", nao "caiu X%".
+async function sendTargetEmails(
+  product: {
+    id: number;
+    title: string;
+    imageUrl: string | null;
+    merchant: string | null;
+    currency: string;
+  },
+  price: number,
+  target: number,
+  emails: string[],
+) {
+  if (!RESEND_API_KEY) {
+    console.log(
+      `[price-alerts] sem RESEND_API_KEY — nao envia p/ ${emails.length} email(s) do produto ${product.id}`,
+    );
+    return;
+  }
+  const html = `
+  <div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:20px">
+    <h2 style="margin:0 0 4px">🎯 Chegou no preço que você queria!</h2>
+    <p style="color:#52525b;margin:0 0 16px">Um produto que você pediu para acompanhar atingiu o preço-alvo:</p>
+    <a href="${SITE}/produto/${product.id}" style="display:block;text-decoration:none;color:inherit;border:1px solid #e4e4e7;border-radius:12px;padding:12px;margin:0 0 16px">
+      <table role="presentation" width="100%"><tr>
+        <td width="90" style="vertical-align:top"><img src="${esc(product.imageUrl ?? "")}" width="80" height="80" alt="" style="border-radius:8px;object-fit:cover" /></td>
+        <td style="vertical-align:top;padding-left:10px">
+          <div style="font-size:14px;font-weight:600;line-height:1.35">${esc(product.title)}</div>
+          <div style="margin-top:4px"><span style="color:#a1a1aa">alvo</span>
+          <strong style="color:#059669;font-size:16px;margin-left:6px">${formatPrice(target, product.currency)}</strong>
+          <span style="color:#a1a1aa;margin-left:8px">agora por</span>
+          <strong style="color:#059669;font-size:16px;margin-left:4px">${formatPrice(price, product.currency)}</strong></div>
+          ${product.merchant ? `<div style="font-size:11px;color:#a1a1aa;margin-top:2px">${esc(product.merchant)}</div>` : ""}
+        </td>
+      </tr></table>
+    </a>
+    <a href="${SITE}/produto/${product.id}" style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:10px 20px;border-radius:10px;font-weight:700;font-size:14px">Aproveitar oferta</a>
+    <p style="color:#a1a1aa;font-size:12px;margin-top:24px">Você recebeu este e-mail porque pediu para ser avisado sobre quedas de preço em ofertacoradar.com.br.<br/>
+    <a href="${SITE}/api/unsubscribe?email=${encodeURIComponent(emails[0])}" style="color:#a1a1aa">Descadastrar</a></p>
+  </div>`;
+
+  for (let i = 0; i < emails.length; i += 50) {
+    const batch = emails.slice(i, i + 50);
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: RESEND_FROM,
+        to: batch,
+        subject: `🎯 Preço-alvo atingido: ${product.title.slice(0, 55)}`,
+        html,
+      }),
+    });
+    if (!r.ok) {
+      console.error(
+        `[price-alerts] Resend falhou (${r.status}):`,
+        (await r.text()).slice(0, 200),
+      );
+    }
+  }
 }
 
 async function sendDropEmails(
@@ -156,7 +224,10 @@ async function main() {
   }
 
   const subs = (await prisma.priceAlert.findMany({
-    select: { id: true, email: true, productId: true, createdAt: true },
+    select: {
+      id: true, email: true, productId: true,
+      targetPrice: true, createdAt: true,
+    },
   })) as Sub[];
   console.log(`[price-alerts] ${subs.length} alerta(s) de produto`);
   if (!subs.length) return;
@@ -189,6 +260,20 @@ async function main() {
 
     for (const s of group) {
       try {
+        // Modo preco-alvo: dispara uma vez e apaga o alerta.
+        if (s.targetPrice != null && s.targetPrice > 0) {
+          if (product.price <= s.targetPrice) {
+            await sendTargetEmails(
+              product, product.price, s.targetPrice, [s.email],
+            );
+            await prisma.priceAlert
+              .delete({ where: { id: s.id } })
+              .catch(() => {});
+            sent++;
+          }
+          continue;
+        }
+
         let st = await getState(s.id);
         if (!st) {
           // primeira vez: baseline = preco na inscricao (ou atual)

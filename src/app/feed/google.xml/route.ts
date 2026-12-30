@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { siteUrl } from "@/lib/site";
 import { brandFromTitle } from "@/lib/brands";
+import { categoryLabel, canonicalCategory } from "@/lib/categories";
 import { memoTtl } from "@/lib/memo";
 import { gmcExcludedIds } from "@/lib/gmc-exclude";
 
@@ -102,7 +103,11 @@ export async function GET(request: Request) {
       ${hasSale ? `<g:sale_price>${esc(salePrice)}</g:sale_price>` : ""}
       <g:availability>in_stock</g:availability>
       <g:brand>${esc(brand)}</g:brand>
-      <g:product_type>${esc(p.category ?? "ofertas")}</g:product_type>
+      <g:product_type>${esc(
+        p.category
+          ? categoryLabel(canonicalCategory(p.category))
+          : "Ofertas",
+      )}</g:product_type>
       ${p.couponCode ? `<g:coupon_code>${esc(p.couponCode)}</g:coupon_code>` : ""}
       <g:condition>${/usado|seminovo|recondicionado|semi novo/i.test(p.title) ? "used" : "new"}</g:condition>
       <g:identifier_exists>false</g:identifier_exists>

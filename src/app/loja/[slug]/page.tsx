@@ -178,7 +178,7 @@ export default async function LojaPage({
           Início
         </Link>
         <span>/</span>
-        <Link href="/ofertas#categorias" className="transition-colors hover:text-emerald-600">
+        <Link href="/ofertas#lojas" className="transition-colors hover:text-emerald-600">
           Lojas
         </Link>
         <span>/</span>

@@ -23,6 +23,7 @@ export async function POST(req: Request) {
       email?: string;
       productId?: number;
       query?: string;
+      targetPrice?: number;
     } | null;
     const email = body?.email?.trim().toLowerCase().slice(0, 200) ?? "";
     if (!EMAIL_RE.test(email)) {
@@ -61,11 +62,31 @@ export async function POST(req: Request) {
       if (productId) {
         // Alerta de preco por produto: tabela propria (email pode
         // seguir varios produtos — Subscriber.email e unique).
+        // targetPrice opcional: "avise-me quando chegar a R$X".
+        const targetPrice =
+          typeof body?.targetPrice === "number" &&
+          Number.isFinite(body.targetPrice) &&
+          body.targetPrice > 0 &&
+          body.targetPrice < 10_000_000
+            ? body.targetPrice
+            : null;
         await prisma.priceAlert.upsert({
           where: { email_productId: { email, productId } },
-          create: { email, productId },
-          update: {},
+          create: { email, productId, targetPrice },
+          // resubmissao sem alvo nao apaga um alvo ja cadastrado
+          update: targetPrice != null ? { targetPrice } : {},
         });
+        // Se ja esta no preco-alvo, avisa na hora em vez de esperar
+        // o cron diario — UX muito melhor ("ja esta nesse preco!").
+        if (targetPrice != null) {
+          const p = await prisma.product.findUnique({
+            where: { id: productId },
+            select: { price: true },
+          });
+          if (p?.price != null && p.price <= targetPrice) {
+            return Response.json({ ok: true, alreadyAtPrice: true });
+          }
+        }
         // Garante o email na lista do digest semanal tambem.
         await prisma.subscriber.upsert({
           where: { email },
