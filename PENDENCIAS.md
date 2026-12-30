@@ -1,6 +1,6 @@
 # Pendências — Ofertaço Radar
 
-> Atualizado em 28/12/2026. Itens agrupados por o que
+> Atualizado em 30/12/2026. Itens agrupados por o que
 > depende de você, de terceiros, ou de código.
 
 ## ⏳ Dependem de ação sua / terceiros
@@ -72,6 +72,14 @@
 - [ ] **Chatwoot — adicionar usuário ao time "Atendimento Humano"** —
       pendente desde a migração pra VPS.
 
+## ⏳ Deploy pendente (30/12 — commits já no `main`)
+
+- [ ] **VPS `/opt/ofertacoradar`**: `git pull` → `npm run db:push`
+      (**obrigatório** — cria `PriceAlert` c/ `targetPrice` e índice
+      `Click.createdAt`; sem isso `/api/notify` quebra) →
+      `docker compose --env-file .env up -d --build` → adicionar
+      `price-alerts-cron.sh` no crontab (sugestão: 10h, após search-alerts).
+
 ## 🔧 Melhorias técnicas pendentes
 
 - [x] ~~**Disco Supabase (500MB free)**~~ — **resolvido pela migração pro
@@ -99,8 +107,10 @@
 
 - [ ] **Search Console** — sitemap processado; acompanhar indexação e
       corrigir páginas com erro.
-- [ ] **Páginas de categoria** — `/categoria/[slug]` existe; avaliar quais
-      categorias têm volume para páginas de apoio.
+- [x] ~~**Páginas de categoria**~~ — feito em 30/12: `/categoria/[slug]`,
+      `/categoria/[slug]/[tipo]` (subtipos), `/loja/[slug]`, `/busca/[termo]`,
+      `/queda`, `/ranking`, `/categorias`, `/buscas` — todas no sitemap com
+      JSON-LD. Acompanhar indexação no Search Console.
 - [ ] **`/api/card/[id]` como og:image por produto** — cards bonitos já são
       gerados; usar como imagem de prévia nos compartilhamentos.
 - [~] **Reconciliar conversões** — Lomadee automatizado:

@@ -18,7 +18,7 @@ Além do site, o projeto gera automaticamente um **kit diário de divulgação p
 | Auth | Senha única (`ADMIN_PASSWORD` → cookie HMAC) — somente `/admin` e `/api/admin/*` |
 | Deploy | **VPS Hostinger** (`187.127.8.18`, Docker + Traefik/Let's Encrypt) — site + Chatwoot + Postgres + crons/scrapers; PC local não precisa ficar ligado |
 | Sync 24/7 | **cron no VPS** (`crontab` root): `scrape-dispatch.sh` (1min) + `/api/cron/sync?key=$CRON_SECRET` |
-| Rotinas agendadas | **cron no VPS** (`crontab` root em `/opt/ofertacoradar`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17, limpeza de disco 5h45 (`cleanup.sh`) — ver `scripts/` |
+| Rotinas agendadas | **cron no VPS** (`crontab` root em `/opt/ofertacoradar`): scrapes ML 9h/Amazon 7h, kit diário 8h, search-alerts 11h, price-alerts diário, check-affiliate 12h, reconciliação de pedidos Lomadee 12h30, digest semanal dom 19h, recategorização+retention+dedup dom 6h, backup do banco 4h15, site-health */5min, chatwoot-offer */15min, check-stats-ip 6h17, limpeza de disco 5h45 (`cleanup.sh`) — ver `scripts/` |
 | Saúde das rotinas | healthchecks.io (`KIT_HEALTHCHECK_URL`) — alerta se o kit não rodar |
 | Parser de feed | `fast-xml-parser` |
 | Vídeo do kit | `ffmpeg-static` (reel 1080×1920 com xfade, Ken Burns, gradiente, legendas ASS) |
@@ -91,6 +91,14 @@ Migração concluída em 09/12/2026 — PC local pode ficar desligado.
 | `/api/health` | route handler | Health check `{ok:true}`. |
 | `/api/instagram/kit` | route handler | Kit de conteúdo Instagram (login): top produtos + `cardUrl` + caption. |
 | `/ofertas` | página | **Link-in-bio** estilo Linktree: perfil, provas sociais ao vivo (ofertas ativas + última sync), links rápidos, "terminando em 24h", categorias e destaques. |
+| `/categoria/[slug]` | página | Landing por categoria (ex.: `/categoria/eletronicos`) — grid paginado, JSON-LD CollectionPage+BreadcrumbList, canonical por página, chips de subtipo. |
+| `/categoria/[slug]/[tipo]` | página | Landing por subtipo (ex.: `/categoria/moda/tênis`) — só combinações com produtos reais entram no sitemap. |
+| `/loja/[slug]` | página | Landing por loja (ex.: `/loja/amazon`) — "Ofertas Amazon" etc., categorias da loja, lojas relacionadas, OG image própria. |
+| `/busca/[termo]` | página | Landing por termo de busca (ex.: `/busca/fone%20bluetooth`) — `notFound()` se o termo não casa nada; buscas relacionadas no rodapé. |
+| `/categorias` | página | Hub indexável de todas as categorias com contagens reais de ofertas. |
+| `/buscas` | página | "O que todos estão procurando" — termos mais buscados (extraídos de `Event.path`), linkando para `/busca/[termo]`. |
+| `/queda` | página | Arquivo de quedas reais de preço (PriceHistory, 30d), paginado, badge "▼ caiu X%". |
+| `/ranking` | página | Top produtos por cliques reais 30d, com medalhas e "N pessoas aproveitaram". |
 | `/sobre` | página estática | Quem opera, modelo de afiliado, critério de "desconto real" e contato (`kit@ofertacoradar.com.br`). |
 | `/termos` | página estática | Termos de uso: vitrine informativa, compra na loja oficial, links de afiliado, scraping proibido. |
 | `/api/unsubscribe` | route handler | GET `?email=` — descadastro do digest semanal (remove `Subscriber` + `SearchAlert`). Link no rodapé do e-mail. |
@@ -215,7 +223,9 @@ npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 - Busca (`?q=`), filtro de loja (`?loja=`), categoria (`?categoria=`) e subtipo (`?tipo=`).
 - Paginação `?pagina=` (24–48 itens/página conforme a visão).
 - Cards com logo da loja, badge de fonte, desconto, cupom, urgência e prova social (cliques 30d ≥ 3).
-- Página de produto: preço, economia, "por que aproveitar agora", cupom copiável, countdown, relacionados, share WhatsApp, imagens p/ Instagram (login) e JSON-LD.
+- Página de produto: preço, **gráfico de histórico de preço** (SVG server-side, `PriceHistory`), economia, "por que aproveitar agora", cupom copiável, countdown, relacionados, share WhatsApp, imagens p/ Instagram (login) e JSON-LD.
+- **Alertas de preço**: "Avise-me se o preço baixar" e modo **preço-alvo** ("avise-me quando chegar a R$ X") — `PriceAlert` + cron diário; descadastro via `/api/unsubscribe`.
+- Rails de descoberta: "Preço caiu de verdade" (quedas reais ≤7d), "Mais procuradas" (`?ordem=populares`, cliques 30d), "Terminando hoje" (`?ordem=terminando`).
 - Tema claro/escuro, barra de categorias expansível, **um único overlay de loading** (boot + navegação — skeletons de página removidos).
 
 ### Estatísticas e privacidade do `/admin`
@@ -243,7 +253,8 @@ npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 - Home: JSON-LD `WebSite` + `Organization`.
 - Produto: canonical, OG com imagem, JSON-LD `Product`/`Offer`/`BreadcrumbList`.
 - `/?aba=cupons`: canonical + OG herdados da home.
-- Performance da home: queries independentes em `Promise.all`, contagens por fonte numa `$queryRaw` com `FILTER`.
+- **Landings indexáveis**: `/categoria/[slug]` (+`/[tipo]`), `/loja/[slug]`, `/busca/[termo]`, `/queda`, `/ranking`, `/categorias`, `/buscas` — todas com metadata própria, canonical (por página em `?pagina=N`) e JSON-LD CollectionPage+BreadcrumbList. Chips internos apontam para as URLs canônicas, não para `/?param=`.
+- Performance da home: queries independentes em `Promise.all`, contagens por fonte numa `$queryRaw` com `FILTER`, `getProduct`/counts deduplicados via React `cache()`.
 
 ---
 
@@ -251,6 +262,10 @@ npm run kit:daily -- --ids=1,2,3,4   # reenvia kit com itens especificos
 
 - **Product** — `externalId` unique por fonte (`camp-lomadee:`/`prod-lomadee:`/`ml:`/`aw:`/`amz:`/`internal:pageview`), `title`, `description`, `imageUrl`, `price`/`oldPrice`/`discountPct`, `currency`, `category`, `subtype`, `merchant`, `organizationId`, `url`, `affiliateUrl`, `couponCode`, `endsAt`, `active`, timestamps.
 - **Click** — `productId`, `referer`, `userAgent`, `createdAt` (pageviews + cliques de afiliado).
+- **Event** — pageviews detalhados (`type` = `pageview`/`pageview_filtered:*`/`coupon_copy`/etc., `path`, `sessionId`, `referer`, `userAgent`, UTMs, `productId`). Base do `/buscas` e funil.
+- **PriceAlert** — alerta de preço por email (`email`+`productId`, N produtos/email; `targetPrice` opcional = modo preço-alvo). Baseline em `ScriptState` `pal:{id}`; cron `price-alerts-cron.sh` → `scripts/price-alerts.ts` (migra `Subscriber.productId` legado na 1ª execução).
+- **SearchAlert** — "avise-me quando tiver": termo de busca sem resultado + `maybeQueueAlertScrape` (`src/lib/alert-scrape.ts`) dispara scrape direcionado; `scripts/search-alerts.ts` (cron 11h) casa com o catálogo e envia email.
+- **Subscriber** — lista do digest semanal (`scripts/weekly-digest.ts`, cron dom 19h).
 - **TrackedLink** — cache `sourceUrl → shortUrl` do shortener Lomadee.
 - **AffiliatedOrg** / **Brand** — orgs e marcas Lomadee (logos das lojas).
 - **SyncState** — estado dos syncs: `key`, `phase`, `page`, `lastCycleAt`, `busyAt`. Chaves: `main` (Lomadee), `ml` (ML), `ml-token` (OAuth), `amazon` (PA-API) + auxiliares `${key}:beat` e `${key}:err` (sinal de vida e último erro, sem migração de schema).
