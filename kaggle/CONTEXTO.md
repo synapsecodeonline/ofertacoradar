@@ -1,0 +1,72 @@
+# Contexto para a IA (Ofertaço Radar) — uso no Kaggle
+
+Este arquivo é o briefing do projeto para qualquer IA/agente que vá mexer
+no código a partir da VM do Kaggle (Ollama `qwen2.5-coder:32b` via SSH, ou
+Devin via túnel SSH). **`AGENTS.md` é a fonte de verdade completa** — leia
+antes de qualquer mudança. Este arquivo resume o essencial operacional.
+
+## O que é
+
+Agregador brasileiro de ofertas — reúne produtos/cupons de dezenas de
+lojas (Mercado Livre, Amazon, Magalu, Shopee...) via afiliados, com
+preços verificados diariamente, alertas de preço e SEO programático.
+
+Produção: VPS Hostinger + Docker → ver `NEXT_PUBLIC_SITE_URL` no `.env` ·
+Repositório: `github.com/synapsecodeonline/ofertacoradar` (público).
+
+## Stack e layout
+
+- **Next.js 16** (App Router, `cacheComponents` OFF) + Prisma 6 +
+  PostgreSQL (`pg-site`, schema `ofertacoradar`) + Tailwind.
+- `src/app/` — páginas públicas (`/`, `/ofertas`, `/categoria/[slug]`,
+  `/categoria/[slug]/[tipo]`, `/loja/[slug]`, `/busca/[termo]`, `/queda`,
+  `/ranking`, `/categorias`, `/buscas`, `/produto/[id]`), APIs
+  (`/api/pv`, `/api/notify`, `/api/search`, `/api/ir`, `/api/admin/*`),
+  feeds (`/feed/google.xml`, `/sitemap.xml`, `/sitemaps/*`).
+- `src/lib/` — lógica: `upsert.ts` (ingest), `syncer.ts` (sync contínuo),
+  `feed.ts`/`mercadolivre.ts`/`amazon.ts`/`awin.ts` (fontes),
+  `price-drops.ts`, `ranking.ts`, `searches.ts`, `search-terms.ts`,
+  `categories.ts`, `lojas.ts`, `format.ts`, `memo.ts` (`memoTtl`),
+  `db.ts` (`prisma` web / `syncPrisma` pool separado).
+- `scripts/` — jobs agendados no cron da VPS (syncs, alertas, digest,
+  retenção, backups).
+
+## Comandos
+
+```bash
+npm install
+npm run dev
+npm run build        # obrigatório antes de commitar
+npx tsc --noEmit     # typecheck (rode `npx next typegen` se reclamar de PageProps)
+npm test             # vitest — 110+ testes
+npm run db:push      # aplica mudanças do schema (CUIDADO: produção)
+```
+
+## Regras duras (resumo — detalhes no AGENTS.md)
+
+- **`memoTtl` só cacheia strings** — serialize objetos com `JSON.stringify`.
+- Listagens públicas SEMPRE usam `CARD_SELECT` (`src/lib/card-select.ts`);
+  escopo público = prefixos `prod-lomadee:`/`camp-lomadee:`/`ml:`/`aw:`/`amz:`,
+  `isRx:false`, preço>0, `endsAt` não vencido, `imageUrl` não nulo.
+- `Product.searchText` é mantido por trigger — **nunca preencher manual**.
+- `saneOldPrice()` em TODO ingest; `cleanTitle()`/`cleanCouponTitle()` em
+  TODA superfície que mostra título.
+- Base só tem produtos ativos — desativar = deletar via `product-purge.ts`
+  (tombstones em `ScriptState` `dead-links` barram recriação).
+- Admin = senha única (`ADMIN_PASSWORD` → cookie HMAC); rate limits
+  in-memory em endpoints públicos; `isBot`/IP excluído/`stats_off` filtram
+  estatísticas mas gravam `*_filtered` para forense.
+- `NEXT_PUBLIC_*` é inline em build-time — mudança de env exige rebuild.
+- Syncs têm locks + heartbeat + backoff de erro em `src/lib/sync-lock.ts`
+  — não contornar.
+
+## Como trabalhar neste repo via Kaggle
+
+1. `git clone https://github.com/synapsecodeonline/ofertacoradar` (público).
+2. A VM do Kaggle **não tem Postgres nem o `.env` de produção** — o app
+   não sobe completo lá. Use a VM para: escrever código, rodar
+   `npx tsc --noEmit`, `npm test`, `npm run build` (build não precisa de
+   banco), e revisão/debaters de arquitetura.
+3. Para validar contra dados reais, gere `git diff > melhorias.patch` e o
+   Devin aplica + testa localmente na máquina com o banco.
+4. Nunca commitar `.env`, dumps de banco ou segredos.
