@@ -50,3 +50,4 @@ backups/
 story-out/
 /media/
 demo-out/
+__pycache__/
