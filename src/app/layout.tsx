@@ -229,6 +229,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <HashLink href="/?aba=cupons#catalogo" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Cupons
               </HashLink>
+              <Link href="/ofertas" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+                Todas as ofertas
+              </Link>
+              <Link href="/queda" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+                Preços caíram
+              </Link>
+              <Link href="/ranking" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+                Mais procuradas
+              </Link>
               <Link href="/sobre" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Sobre
               </Link>

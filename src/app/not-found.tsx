@@ -15,6 +15,16 @@ export default function NotFound() {
       >
         Ver ofertas
       </Link>
+      <p className="text-xs text-zinc-400">
+        ou explore{" "}
+        <Link href="/queda" className="font-semibold text-emerald-600 hover:underline">
+          preços que caíram
+        </Link>{" "}
+        e{" "}
+        <Link href="/ranking" className="font-semibold text-emerald-600 hover:underline">
+          as mais procuradas
+        </Link>
+      </p>
     </div>
   );
 }
