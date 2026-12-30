@@ -5,7 +5,7 @@ import type { NormalizedProduct } from "./feed";
 // aqui simulamos as respostas para testar a logica de decisao.
 // vi.hoisted: vi.mock e içado p/ o topo do arquivo — as vars precisam
 // existir antes da factory rodar.
-const { product, $executeRaw, deadLinkSetMock } = vi.hoisted(() => ({
+const { product, $executeRaw, $queryRaw, deadLinkSetMock } = vi.hoisted(() => ({
   product: {
     updateMany: vi.fn(),
     findFirst: vi.fn(),
@@ -13,12 +13,13 @@ const { product, $executeRaw, deadLinkSetMock } = vi.hoisted(() => ({
     create: vi.fn(),
   },
   $executeRaw: vi.fn(),
+  $queryRaw: vi.fn(),
   deadLinkSetMock: vi.fn(),
 }));
 
 vi.mock("./db", () => ({
-  syncPrisma: { product, $executeRaw },
-  prisma: { product, $executeRaw },
+  syncPrisma: { product, $executeRaw, $queryRaw },
+  prisma: { product, $executeRaw, $queryRaw },
 }));
 
 // Tombstones de link morto controlados por teste.
@@ -54,6 +55,7 @@ beforeEach(() => {
   deadIds = new Set();
   deadLinkSetMock.mockImplementation(async () => deadIds);
   $executeRaw.mockResolvedValue(0);
+  $queryRaw.mockResolvedValue([{ id: 1 }]);
   product.updateMany.mockResolvedValue({ count: 0 });
   product.findFirst.mockResolvedValue(null);
   product.update.mockResolvedValue({});

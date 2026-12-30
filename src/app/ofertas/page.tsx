@@ -279,14 +279,22 @@ export default async function OfertasPage() {
 
       {/* ===== Categorias ===== */}
       <section id="categorias" className="mx-auto mt-10 w-full max-w-3xl scroll-mt-6">
-        <h2 className="mb-3 text-center text-sm font-extrabold uppercase tracking-widest text-zinc-500">
-          Ou explore por categoria
-        </h2>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-extrabold uppercase tracking-widest text-zinc-500">
+            Ou explore por categoria
+          </h2>
+          <Link
+            href="/categorias"
+            className="text-xs font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+          >
+            Ver todas →
+          </Link>
+        </div>
         <div className="flex flex-wrap justify-center gap-2">
           {CATEGORY_ORDER.map((c) => (
             <Link
               key={c}
-              href={`/?categoria=${encodeURIComponent(canonicalCategory(c))}`}
+              href={`/categoria/${canonicalCategory(c)}`}
               className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-600 transition-colors hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-emerald-400"
             >
               {categoryLabel(c)}

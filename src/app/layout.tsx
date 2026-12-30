@@ -238,6 +238,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/ranking" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Mais procuradas
               </Link>
+              <Link href="/buscas" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+                Buscas em alta
+              </Link>
+              <Link href="/categorias" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
+                Categorias
+              </Link>
               <Link href="/sobre" className="text-zinc-500 transition-colors hover:text-emerald-600 dark:text-zinc-400">
                 Sobre
               </Link>

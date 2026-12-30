@@ -64,6 +64,7 @@ export async function GET() {
     { loc: `${base}/queda`, changefreq: "daily", priority: 0.7 },
     { loc: `${base}/ranking`, changefreq: "daily", priority: 0.7 },
     { loc: `${base}/buscas`, changefreq: "daily", priority: 0.6 },
+    { loc: `${base}/categorias`, changefreq: "daily", priority: 0.6 },
     { loc: `${base}/sobre`, changefreq: "yearly", priority: 0.4 },
     { loc: `${base}/termos`, changefreq: "yearly", priority: 0.3 },
     { loc: `${base}/politica-de-devolucao`, changefreq: "yearly", priority: 0.3 },
