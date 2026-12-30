@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { after } from "next/server";
+import { cache } from "react";
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -26,9 +27,11 @@ import { isAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
-async function getProduct(id: number) {
-  return prisma.product.findUnique({ where: { id } });
-}
+// cache(): generateMetadata e a pagina pedem o mesmo produto — sem
+// isso cada pageview de /produto/[id] faz 2 findUnique identicos.
+const getProduct = cache(async (id: number) =>
+  prisma.product.findUnique({ where: { id } }),
+);
 
 export async function generateMetadata({
   params,

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import {
   canonicalCategory,
@@ -43,6 +44,12 @@ function buildWhere(cat: string, tipo: string) {
   } satisfies import("@prisma/client").Prisma.ProductWhereInput;
 }
 
+// cache(): generateMetadata e a pagina contam o mesmo where —
+// deduplica o count dentro do mesmo request (args sao strings).
+const countFor = cache(async (cat: string, tipo: string) =>
+  prisma.product.count({ where: buildWhere(cat, tipo) }),
+);
+
 function introFor(catLabel: string, subLabel: string, count: number): string {
   const n = count.toLocaleString("pt-BR");
   return `Ofertas de ${subLabel.toLowerCase()} em ${catLabel.toLowerCase()} verificadas diariamente — preços atualizados, cupons quando disponíveis e links diretos para comprar com desconto. ${n} itens ativos no ${SITE_NAME}.`;
@@ -70,7 +77,7 @@ export async function generateMetadata({
   const r = await resolve(slug, tipo);
   if (!r) return {};
   const page = Math.max(1, Number(pagina) || 1);
-  const count = await prisma.product.count({ where: buildWhere(r.cat, r.tipo) });
+  const count = await countFor(r.cat, r.tipo);
   if (count === 0) return {};
   const catLabel = categoryLabel(r.cat);
   const subLabel = subtypeLabel(r.cat, r.tipo);
@@ -122,7 +129,7 @@ export default async function SubtypePage({
       take: PAGE_SIZE,
       select: CARD_SELECT,
     }),
-    prisma.product.count({ where }),
+    countFor(r.cat, r.tipo),
   ]);
   if (page === 1 && total === 0) notFound();
 

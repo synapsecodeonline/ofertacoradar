@@ -263,6 +263,13 @@ export default async function LojaPage({
 
       {related.length > 0 && (
         <p className="mt-4 border-t border-zinc-200 pt-6 text-center text-xs text-zinc-400 dark:border-zinc-800">
+          <Link
+            href="/ofertas#lojas"
+            className="font-semibold text-emerald-600 hover:underline"
+          >
+            Todas as lojas
+          </Link>
+          {" · "}
           Outras lojas: {related.map((l, i) => (
             <span key={l.slug}>
               {i > 0 && " · "}

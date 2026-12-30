@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { memoTtl } from "@/lib/memo";
 import { CARD_SELECT } from "@/lib/card-select";
 import { searchTerms, foldTerm } from "@/lib/search-terms";
+import { topSearches } from "@/lib/searches";
 import { siteUrl, SITE_NAME } from "@/lib/site";
 import ProductCard from "@/components/ProductCard";
 import { IconSearch } from "@/components/Icons";
@@ -121,7 +122,7 @@ export default async function BuscaPage({
 
   const page = Math.max(1, Number(pagina) || 1);
   const where = whereFor(folded);
-  const [items, total] = await Promise.all([
+  const [items, total, related] = await Promise.all([
     prisma.product.findMany({
       where,
       orderBy: [
@@ -133,6 +134,11 @@ export default async function BuscaPage({
       select: CARD_SELECT,
     }),
     countFor(folded),
+    // Outras buscas em alta (menos a atual) — link interno entre
+    // as landings /busca e distribuicao de relevancia.
+    topSearches(14).then((ts) =>
+      ts.filter((t) => foldTerm(t.term) !== foldTerm(display)).slice(0, 10),
+    ),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -270,6 +276,18 @@ export default async function BuscaPage({
 
       <p className="mt-4 border-t border-zinc-200 pt-6 text-center text-xs text-zinc-400 dark:border-zinc-800">
         Outras buscas em alta:{" "}
+        {related.map((t, i) => (
+          <span key={t.term}>
+            {i > 0 && " · "}
+            <Link
+              href={`/busca/${encodeURIComponent(t.term)}`}
+              className="font-semibold text-emerald-600 hover:underline"
+            >
+              {t.term}
+            </Link>
+          </span>
+        ))}
+        {" · "}
         <Link href="/buscas" className="font-semibold text-emerald-600 hover:underline">
           ver todas
         </Link>

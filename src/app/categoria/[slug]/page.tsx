@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import {
   canonicalCategory,
@@ -28,6 +29,26 @@ const SOURCE_OR = [
   { externalId: { startsWith: "amz:" } },
 ];
 
+function buildWhere(cat: string) {
+  return {
+    active: true,
+    category: { in: rawSlugsFor(cat) },
+    imageUrl: { not: null },
+    isRx: false,
+    OR: SOURCE_OR,
+    AND: [
+      { OR: [{ price: null }, { price: { not: 0 } }] },
+      { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+    ],
+  } satisfies import("@prisma/client").Prisma.ProductWhereInput;
+}
+
+// cache(): generateMetadata e a pagina contam o mesmo where —
+// deduplica o count dentro do mesmo request.
+const countFor = cache(async (cat: string) =>
+  prisma.product.count({ where: buildWhere(cat) }),
+);
+
 function introFor(slug: string, count: number): string {
   const label = categoryLabel(slug);
   const n = count.toLocaleString("pt-BR");
@@ -49,19 +70,7 @@ export async function generateMetadata({
     page === 1
       ? `${siteUrl()}/categoria/${cat}`
       : `${siteUrl()}/categoria/${cat}?pagina=${page}`;
-  const count = await prisma.product.count({
-    where: {
-      active: true,
-      category: { in: rawSlugsFor(cat) },
-      imageUrl: { not: null },
-      isRx: false,
-      OR: SOURCE_OR,
-      AND: [
-        { OR: [{ price: null }, { price: { not: 0 } }] },
-        { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
-      ],
-    },
-  });
+  const count = await countFor(cat);
   const label = categoryLabel(cat);
   return {
     title: `Ofertas de ${label} — ${count.toLocaleString("pt-BR")} produtos com desconto`,
@@ -96,17 +105,7 @@ export default async function CategoryPage({
   if (!cat || !CATEGORY_ORDER.includes(cat)) notFound();
 
   const page = Math.max(1, Number(pagina) || 1);
-  const where: import("@prisma/client").Prisma.ProductWhereInput = {
-    active: true,
-    category: { in: rawSlugsFor(cat) },
-    imageUrl: { not: null },
-    isRx: false,
-    OR: SOURCE_OR,
-    AND: [
-      { OR: [{ price: null }, { price: { not: 0 } }] },
-      { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
-    ],
-  };
+  const where = buildWhere(cat);
 
   const [items, total, subtypeFacets] = await Promise.all([
     prisma.product.findMany({
@@ -116,7 +115,7 @@ export default async function CategoryPage({
       take: PAGE_SIZE,
       select: CARD_SELECT,
     }),
-    prisma.product.count({ where }),
+    countFor(cat),
     // Subtipos com itens nesta categoria — chips p/ as landings
     // /categoria/[slug]/[tipo] (SEO programatico).
     prisma.product.groupBy({
@@ -276,6 +275,13 @@ export default async function CategoryPage({
 
       <p className="mt-4 border-t border-zinc-200 pt-6 text-center text-xs text-zinc-400 dark:border-zinc-800">
         Veja também:{" "}
+        <Link
+          href="/categorias"
+          className="font-semibold text-emerald-600 hover:underline"
+        >
+          todas as categorias
+        </Link>{" "}
+        ·{" "}
         {CATEGORY_ORDER.filter((c) => c !== cat)
           .slice(0, 8)
           .map((c, i) => (
