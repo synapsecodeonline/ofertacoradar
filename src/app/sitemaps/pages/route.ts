@@ -1,12 +1,57 @@
 import { siteUrl } from "@/lib/site";
-import { CATEGORY_ORDER } from "@/lib/categories";
+import {
+  CATEGORY_ORDER,
+  canonicalCategory,
+  subtypesFor,
+} from "@/lib/categories";
 import { listLojas } from "@/lib/lojas";
+import { prisma } from "@/lib/db";
 import { memoTtl } from "@/lib/memo";
 
 export const dynamic = "force-dynamic";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// Combos categoria+subtipo com catalogo real. groupBy traz o valor
+// bruto de category — canonicalCategory resolve aliases; subtype so
+// vale se for um slug definido p/ a categoria canonica.
+async function subtypeUrls(
+  base: string,
+): Promise<{ loc: string; changefreq: string; priority: number }[]> {
+  const rows = await prisma.product.groupBy({
+    by: ["category", "subtype"],
+    where: {
+      active: true,
+      isRx: false,
+      subtype: { not: null },
+      imageUrl: { not: null },
+      AND: [
+        { OR: [{ price: null }, { price: { not: 0 } }] },
+        { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+      ],
+    },
+    _count: { _all: true },
+  });
+  const seen = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.category || !r.subtype) continue;
+    const cat = canonicalCategory(r.category);
+    const n = r._count._all;
+    if (n < 5) continue;
+    if (!subtypesFor(cat).some((d) => d.slug === r.subtype)) continue;
+    const key = `${cat}/${r.subtype}`;
+    seen.set(key, (seen.get(key) ?? 0) + n);
+  }
+  return [...seen.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 150)
+    .map(([key]) => ({
+      loc: `${base}/categoria/${key}`,
+      changefreq: "daily",
+      priority: 0.6,
+    }));
+}
 
 // Sub-sitemap das rotas estaticas + landing pages de categoria.
 export async function GET() {
@@ -27,6 +72,10 @@ export async function GET() {
       changefreq: "daily",
       priority: 0.7,
     })),
+    // Landings de subtipo (/categoria/x/tipo): so combos que existem
+    // no catalogo (subtype e slug definido em categories.ts) e com
+    // catalogo minimo — evita milhares de URLs finas.
+    ...(await subtypeUrls(base)),
     // Landing pages de loja (SEO): so as com catalogo minimo p/ nao
     // inflar o sitemap com paginas vazias/finas.
     ...(await listLojas())

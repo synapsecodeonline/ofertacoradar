@@ -6,7 +6,8 @@ import {
   canonicalCategory,
   categoryLabel,
   CATEGORY_ORDER,
-  CATEGORY_LABEL,
+  rawSlugsFor,
+  subtypesFor,
 } from "@/lib/categories";
 import { siteUrl, SITE_NAME } from "@/lib/site";
 import ProductCard from "@/components/ProductCard";
@@ -51,7 +52,7 @@ export async function generateMetadata({
   const count = await prisma.product.count({
     where: {
       active: true,
-      category: { in: [cat] },
+      category: { in: rawSlugsFor(cat) },
       imageUrl: { not: null },
       isRx: false,
       OR: SOURCE_OR,
@@ -97,7 +98,7 @@ export default async function CategoryPage({
   const page = Math.max(1, Number(pagina) || 1);
   const where: import("@prisma/client").Prisma.ProductWhereInput = {
     active: true,
-    category: cat,
+    category: { in: rawSlugsFor(cat) },
     imageUrl: { not: null },
     isRx: false,
     OR: SOURCE_OR,
@@ -107,7 +108,7 @@ export default async function CategoryPage({
     ],
   };
 
-  const [items, total] = await Promise.all([
+  const [items, total, subtypeFacets] = await Promise.all([
     prisma.product.findMany({
       where,
       orderBy: { discountPct: { sort: "desc", nulls: "last" } },
@@ -116,10 +117,24 @@ export default async function CategoryPage({
       select: CARD_SELECT,
     }),
     prisma.product.count({ where }),
+    // Subtipos com itens nesta categoria — chips p/ as landings
+    // /categoria/[slug]/[tipo] (SEO programatico).
+    prisma.product.groupBy({
+      by: ["subtype"],
+      where: { ...where, subtype: { not: null } },
+      _count: { _all: true },
+    }),
   ]);
   if (page === 1 && total === 0) notFound();
 
   const label = categoryLabel(cat);
+  const defs = subtypesFor(cat);
+  const subCounts = new Map(
+    subtypeFacets.map((f) => [f.subtype, f._count._all]),
+  );
+  const subChips = defs
+    .filter((d) => (subCounts.get(d.slug) ?? 0) > 0)
+    .slice(0, 10);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const intro = introFor(cat, total);
   const pageUrl = (p: number) =>
@@ -196,6 +211,22 @@ export default async function CategoryPage({
           {total.toLocaleString("pt-BR")} produtos
           {page > 1 ? ` · página ${page} de ${totalPages}` : ""}
         </p>
+        {subChips.length > 0 && page === 1 && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {subChips.map((d) => (
+              <Link
+                key={d.slug}
+                href={`/categoria/${cat}/${d.slug}`}
+                className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 transition-colors hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-emerald-400"
+              >
+                {d.label}
+                <span className="ml-1 text-zinc-400 dark:text-zinc-500">
+                  ({(subCounts.get(d.slug) ?? 0).toLocaleString("pt-BR")})
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
       </header>
 
       {items.length === 0 ? (
