@@ -271,11 +271,23 @@ export async function HomeExperience({
               p."oldPrice", p."discountPct", p."currency", p."merchant",
               p."couponCode", p."endsAt"
             FROM "ofertacoradar"."Product" p
+            ${
+              // ?ordem=populares: cliques 30d via GROUP BY unico no Click
+              // (1 scan) em vez de subquery correlacionada por produto.
+              isPopulares
+                ? Prisma.sql`LEFT JOIN (
+                    SELECT "productId", COUNT(*) AS n
+                    FROM "ofertacoradar"."Click"
+                    WHERE "createdAt" >= now() - interval '30 days'
+                    GROUP BY "productId"
+                  ) cc ON cc."productId" = p.id`
+                : Prisma.sql``
+            }
             WHERE ${Prisma.join(interleaveConds, " AND ")}
             ORDER BY ${Prisma.join(
               isPopulares
                 ? [
-                    Prisma.sql`(SELECT COUNT(*) FROM "ofertacoradar"."Click" c WHERE c."productId" = p.id AND c."createdAt" >= now() - interval '30 days') DESC`,
+                    Prisma.sql`COALESCE(cc.n, 0) DESC`,
                     Prisma.sql`p."discountPct" DESC NULLS LAST`,
                     Prisma.sql`p.id DESC`,
                   ]

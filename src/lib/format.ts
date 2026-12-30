@@ -110,6 +110,18 @@ export function decodeEntities(s: string): string {
     .replace(/&([a-zA-Z]+);/g, (m, e) => named[e] ?? m);
 }
 
+// Texto puro p/ superficies que nao renderizam HTML: meta
+// description, JSON-LD, exibicao de `product.description` (feeds
+// mandam HTML — sem strip as tags aparecem cruas pro usuario e no
+// Google). Remove tags, decodifica entidades e colapsa espacos.
+export function plainText(s: string, maxLen = 0): string {
+  const t = decodeEntities(s.replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!maxLen || t.length <= maxLen) return t;
+  return `${t.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
 // Slug de loja para /loja/[slug]: minusculo, sem acento, so [a-z0-9-].
 // "Mercado Livre" -> "mercado-livre", "Lojas Americanas" -> "lojas-americanas".
 export function merchantSlug(name: string): string {

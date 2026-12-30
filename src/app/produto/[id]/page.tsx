@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { maybeSyncLomadee, maybeSyncML } from "@/lib/syncer";
 import { maybeSyncAmazon } from "@/lib/amazon";
-import { cleanTitle, discountPercent, formatPrice, imgSrc, merchantSlug } from "@/lib/format";
+import { cleanTitle, discountPercent, formatPrice, imgSrc, merchantSlug, plainText } from "@/lib/format";
 import { urgencyLabel } from "@/lib/urgency";
 import { categoryLabel, canonicalCategory } from "@/lib/categories";
 import { siteUrl, SITE_NAME } from "@/lib/site";
@@ -39,7 +39,7 @@ export async function generateMetadata({
 
   const title = cleanTitle(product.title);
   const description =
-    product.description?.slice(0, 160) ??
+    (product.description ? plainText(product.description, 160) : "") ||
     `Oferta de ${title}${product.merchant ? ` na ${product.merchant}` : ""} com desconto. Aproveite antes que acabe.`;
 
   return {
@@ -185,7 +185,9 @@ export default async function ProductPage({
       {
         "@type": "Product",
         name: displayTitle,
-        description: product.description ?? undefined,
+        description: product.description
+          ? plainText(product.description, 300)
+          : undefined,
         image: product.imageUrl ?? undefined,
         brand: product.merchant
           ? { "@type": "Brand", name: product.merchant }
@@ -389,7 +391,7 @@ export default async function ProductPage({
 
           {product.description && (
             <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-              {product.description}
+              {plainText(product.description)}
             </p>
           )}
 

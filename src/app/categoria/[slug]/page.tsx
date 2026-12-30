@@ -17,6 +17,16 @@ export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 48;
 
+// Mesmo escopo das listagens publicas (home/ofertas/loja): so fontes
+// de afiliado, sem Rx, sem preco zerado/expirada.
+const SOURCE_OR = [
+  { externalId: { startsWith: "prod-lomadee:" } },
+  { externalId: { startsWith: "camp-lomadee:" } },
+  { externalId: { startsWith: "ml:" } },
+  { externalId: { startsWith: "aw:" } },
+  { externalId: { startsWith: "amz:" } },
+];
+
 function introFor(slug: string, count: number): string {
   const label = categoryLabel(slug);
   const n = count.toLocaleString("pt-BR");
@@ -43,8 +53,12 @@ export async function generateMetadata({
       active: true,
       category: { in: [cat] },
       imageUrl: { not: null },
-      OR: [{ price: null }, { price: { not: 0 } }],
-      AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] }],
+      isRx: false,
+      OR: SOURCE_OR,
+      AND: [
+        { OR: [{ price: null }, { price: { not: 0 } }] },
+        { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
+      ],
     },
   });
   const label = categoryLabel(cat);
@@ -85,8 +99,9 @@ export default async function CategoryPage({
     active: true,
     category: cat,
     imageUrl: { not: null },
+    isRx: false,
+    OR: SOURCE_OR,
     AND: [
-      { isRx: false },
       { OR: [{ price: null }, { price: { not: 0 } }] },
       { OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] },
     ],
