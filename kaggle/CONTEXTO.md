@@ -70,3 +70,23 @@ npm run db:push      # aplica mudanças do schema (CUIDADO: produção)
 3. Para validar contra dados reais, gere `git diff > melhorias.patch` e o
    Devin aplica + testa localmente na máquina com o banco.
 4. Nunca commitar `.env`, dumps de banco ou segredos.
+
+## Sessões paralelas (rodar vários projetos ao mesmo tempo)
+
+Cada notebook `kaggle/kaggle-ollama.ipynb` é **independente**: importar e
+rodar os 3 notebooks abre 3 VMs separadas no Kaggle, cada uma com seu
+próprio Ollama, sshd e túnel Pinggy. As portas internas (11434, 2222)
+são iguais mas **nunca conflitam** — são máquinas diferentes.
+
+- A célula de clone grava `/kaggle/working/PROJETO.txt` e a célula **PG-1**
+  imprime `>>> PROJETO:` junto do `tcp://host:porta` — use isso para saber
+  qual túnel SSH pertence a qual repo.
+- **Cota de GPU é compartilhada** (~30h/semana por conta): 3 sessões
+  T4×2 drenam ~3× mais rápido. Para uso esporádico ok; para uso pesado,
+  escalone.
+- **Pinggy grátis pode limitar túneis simultâneos** — se a PG-1 do 2º/3º
+  notebook falhar ou não imprimir endereço, rode a célula de novo; cada
+  túnel é independente e expira em ~60min.
+- Sessões interativas simultâneas podem ficar na fila do Kaggle — se uma
+  VM demorar para subir GPU, é normal; o modelo (~20GB) baixa em minutos
+  no datacenter do Kaggle.
