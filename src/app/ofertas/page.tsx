@@ -85,6 +85,12 @@ const LINKS = [
     title: "Mais procuradas",
     sub: "O que o Brasil mais clicou (30d)",
   },
+  {
+    href: "/buscas",
+    icon: "🔎",
+    title: "Buscas em alta",
+    sub: "O que todo mundo está procurando",
+  },
 ];
 
 function timeAgo(d: Date): string {
