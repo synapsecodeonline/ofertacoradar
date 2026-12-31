@@ -665,7 +665,7 @@ function kitCaption(items: KitItem[]): string {
     "",
     "👉 Links na bio e nos stories 🛸",
     "",
-    "#ofertas #achadinhos #promocao #desconto #ofertacaoradar #economia",
+    "#ofertas #achadinhos #promocao #desconto #ofertacoradar #economia",
   ].join("\n");
 }
 

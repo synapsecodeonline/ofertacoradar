@@ -485,7 +485,7 @@ Este repo tem um pacote pronto para usar a **GPU do Kaggle** (2× Tesla T4,
 
 - **`kaggle/kaggle-ollama.ipynb`** — notebook para importar no Kaggle
   (File → Import Notebook). Sobe Ollama + modelo + sshd, **clona o repo
-  automaticamente** em `/kaggle/working/ofertacaoradar` (git clone →
+  automaticamente** em `/kaggle/working/ofertacoradar` (git clone →
 secret `GH_TOKEN` → tarball; cadastre o secret em Add-ons → Secrets se
 o clone falhar) e abre túnel
   SSH via Pinggy (TCP puro, ~60min por sessão).
@@ -495,7 +495,7 @@ o clone falhar) e abre túnel
 **Fluxo**: importar o notebook → Settings **GPU T4 x2** + Internet ON →
 rodar as células (ou só a **MAGICA**, que sobe tudo de uma vez) → copiar
 o `tcp://host:porta` impresso → no WSL2: `kaggle-ssh tcp://host:porta` →
-`cd /kaggle/working/ofertacaoradar && bash kaggle/ia-cli.sh run qwen2.5-coder:32b`.
+`cd /kaggle/working/ofertacoradar && bash kaggle/ia-cli.sh run qwen2.5-coder:32b`.
 Se a VM reiniciar, rode só a MAGICA de novo. A VM não tem Postgres/`.env`
 — serve para escrever código, `tsc`, `npm test`, `npm run build` e gerar
 patches. Detalhes em `kaggle/CONTEXTO.md`.

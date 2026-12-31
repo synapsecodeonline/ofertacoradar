@@ -356,11 +356,11 @@ async function postAll(c: Coupon, files: { feed: string; story: string; reel: st
       ? `🎟️ CUPOM ${c.code} — ${c.off} ${c.store ? `na ${c.store}` : ""}!\n\n` +
         `${c.until ? `⏰ Válido até ${c.until}.\n` : ""}\n` +
         `👉 Link na bio ou no story — ofertacoradar.com.br\n\n` +
-        `#ofertas #achadinhos #cupom #promocao #ofertacaoradar`
+        `#ofertas #achadinhos #cupom #promocao #ofertacoradar`
       : `🔥 ${c.title ?? "Oferta"} — ${c.off}${c.price != null ? ` por ${brl(c.price)}` : ""}!\n` +
         `${c.oldPrice && c.oldPrice > (c.price ?? 0) ? `~~${brl(c.oldPrice)}~~ → ${brl(c.price ?? 0)}\n` : ""}\n` +
         `👉 Link na bio ou no story — ofertacoradar.com.br\n\n` +
-        `#ofertas #achadinhos #promocao #desconto #ofertacaoradar`);
+        `#ofertas #achadinhos #promocao #desconto #ofertacoradar`);
 
   // Feed (foto 4:5)
   const feedC = await igCreate({ image_url: base + files.feed, caption });
