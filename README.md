@@ -485,7 +485,9 @@ Este repo tem um pacote pronto para usar a **GPU do Kaggle** (2× Tesla T4,
 
 - **`kaggle/kaggle-ollama.ipynb`** — notebook para importar no Kaggle
   (File → Import Notebook). Sobe Ollama + modelo + sshd, **clona o repo
-  automaticamente** em `/kaggle/working/ofertacaoradar` e abre túnel
+  automaticamente** em `/kaggle/working/ofertacaoradar` (git clone →
+secret `GH_TOKEN` → tarball; cadastre o secret em Add-ons → Secrets se
+o clone falhar) e abre túnel
   SSH via Pinggy (TCP puro, ~60min por sessão).
 - **`kaggle/CONTEXTO.md`** — briefing do projeto para a IA/agente.
 - **`kaggle/ia-cli.sh`** — chat interativo com o modelo dentro da VM.

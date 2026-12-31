@@ -223,8 +223,21 @@ imprime um `tcp://` diferente com `>>> PROJETO:` identificando qual
 é qual. Único limite compartilhado: cota de GPU da conta (~30h/semana)
 e possível limite de túneis simultâneos do Pinggy grátis.
 
-## Repo público — clone automático
+## Repo público — clone automático (3 tentativas)
 
-Este repo é **público** no GitHub — a célula 6 e a MAGICA clonam sem
-token (`GIT_TERMINAL_PROMPT=0`, com retries; se um dia o GitHub responder
-como privado, o fallback usa o secret `GH_TOKEN` dos Kaggle Secrets).
+Este repo é **público** no GitHub. A célula 6 e a MAGICA tentam nesta
+ordem, todas automáticas:
+
+1. `git clone` anônimo (`GIT_TERMINAL_PROMPT=0`, 3 retries) — funciona da
+   maioria dos lugares, mas o GitHub às vezes responde **401 para git
+   vinda de IP de datacenter** (foi o que aconteceu no Kaggle).
+2. `git clone` com o secret **`GH_TOKEN`** dos Kaggle Secrets
+   (Add-ons → Secrets → Add Secret → name `GH_TOKEN`, value = Personal
+   Access Token do GitHub com escopo `repo`). **Recomendado cadastrar** —
+   é o caminho garantido.
+3. **Tarball do `codeload.github.com`** — baixa o repo como `.tar.gz`
+   (host diferente, não pede auth), extrai e monta um `git init` local
+   para `git diff`/patch continuarem funcionando.
+
+Se as 3 falharem, a célula imprime `repo NAO clonado` — rode a célula 6
+de novo ou verifique o secret `GH_TOKEN`.
