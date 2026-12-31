@@ -12,7 +12,7 @@ lojas (Mercado Livre, Amazon, Magalu, Shopee...) via afiliados, com
 preços verificados diariamente, alertas de preço e SEO programático.
 
 Produção: VPS Hostinger + Docker → ver `NEXT_PUBLIC_SITE_URL` no `.env` ·
-Repositório: `github.com/synapsecodeonline/ofertacaoradar` (público).
+Repositório: `github.com/synapsecodeonline/ofertacoradar` (público).
 
 ## Stack e layout
 
@@ -62,7 +62,7 @@ npm run db:push      # aplica mudanças do schema (CUIDADO: produção)
 
 ## Como trabalhar neste repo via Kaggle
 
-1. `git clone https://github.com/synapsecodeonline/ofertacaoradar` (público).
+1. `git clone https://github.com/synapsecodeonline/ofertacoradar` (público).
 2. A VM do Kaggle **não tem Postgres nem o `.env` de produção** — o app
    não sobe completo lá. Use a VM para: escrever código, rodar
    `npx tsc --noEmit`, `npm test`, `npm run build` (build não precisa de
