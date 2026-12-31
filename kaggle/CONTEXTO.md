@@ -222,3 +222,14 @@ Importe os 3 notebooks, rode os passos 1-3 em cada um — cada PG-1
 imprime um `tcp://` diferente com `>>> PROJETO:` identificando qual
 é qual. Único limite compartilhado: cota de GPU da conta (~30h/semana)
 e possível limite de túneis simultâneos do Pinggy grátis.
+
+## Repo PRIVADO — precisa de GH_TOKEN
+
+Diferente do Agita/Aquela Internet, este repo é **privado** no GitHub.
+O clone dentro da VM do Kaggle exige autenticação:
+
+- **Célula 6** e a **MAGICA** tentam o clone público e, se falhar, usam o
+  secret **`GH_TOKEN`** dos Kaggle Secrets (Add-ons → Secrets → GH_TOKEN =
+  Personal Access Token do GitHub com escopo `repo`).
+- Sem o secret, o clone falha com `could not read Username`.
+- Alternativa manual dentro da VM: `git clone https://x-access-token:<TOKEN>@github.com/synapsecodeonline/ofertacaoradar.git` e depois `git remote set-url origin https://github.com/synapsecodeonline/ofertacaoradar.git` para limpar o token.
