@@ -481,7 +481,7 @@ prisma/schema.prisma
 ## 🤖 IA no Kaggle (acesso via SSH)
 
 Este repo tem um pacote pronto para usar a **GPU do Kaggle** (2× Tesla T4,
-~32GB VRAM) como motor de IA de código — `qwen2.5-coder:32b` via Ollama.
+~32GB VRAM) como motor de IA de código — `qwen3-coder:30b` via Ollama.
 
 - **`kaggle/kaggle-ollama.ipynb`** — notebook para importar no Kaggle
   (File → Import Notebook). Sobe Ollama + modelo + sshd, **clona o repo
@@ -495,7 +495,7 @@ o clone falhar) e abre túnel
 **Fluxo**: importar o notebook → Settings **GPU T4 x2** + Internet ON →
 rodar as células (ou só a **MAGICA**, que sobe tudo de uma vez) → copiar
 o `tcp://host:porta` impresso → no WSL2: `kaggle-ssh tcp://host:porta` →
-`cd /kaggle/working/ofertacoradar && bash kaggle/ia-cli.sh run qwen2.5-coder:32b`.
+`cd /kaggle/working/ofertacoradar && bash kaggle/ia-cli.sh run qwen3-coder:30b`.
 Se a VM reiniciar, rode só a MAGICA de novo. A VM não tem Postgres/`.env`
 — serve para escrever código, `tsc`, `npm test`, `npm run build` e gerar
 patches. Detalhes em `kaggle/CONTEXTO.md`.
