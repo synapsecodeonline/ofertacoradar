@@ -475,3 +475,25 @@ prisma/schema.prisma
 - [ ] Amazon: scrape local roda em cron da máquina; migrar para API (PA-API/SerpApi) ou cortar quando a conta estiver ociosa
 
 > Pendências detalhadas e priorizadas em [`PENDENCIAS.md`](./PENDENCIAS.md).
+
+---
+
+## 🤖 IA no Kaggle (acesso via SSH)
+
+Este repo tem um pacote pronto para usar a **GPU do Kaggle** (2× Tesla T4,
+~32GB VRAM) como motor de IA de código — `qwen2.5-coder:32b` via Ollama.
+
+- **`kaggle/kaggle-ollama.ipynb`** — notebook para importar no Kaggle
+  (File → Import Notebook). Sobe Ollama + modelo + sshd, **clona o repo
+  automaticamente** em `/kaggle/working/ofertacaoradar` e abre túnel
+  SSH via Pinggy (TCP puro, ~60min por sessão).
+- **`kaggle/CONTEXTO.md`** — briefing do projeto para a IA/agente.
+- **`kaggle/ia-cli.sh`** — chat interativo com o modelo dentro da VM.
+
+**Fluxo**: importar o notebook → Settings **GPU T4 x2** + Internet ON →
+rodar as células (ou só a **MAGICA**, que sobe tudo de uma vez) → copiar
+o `tcp://host:porta` impresso → no WSL2: `kaggle-ssh tcp://host:porta` →
+`cd /kaggle/working/ofertacaoradar && bash kaggle/ia-cli.sh run qwen2.5-coder:32b`.
+Se a VM reiniciar, rode só a MAGICA de novo. A VM não tem Postgres/`.env`
+— serve para escrever código, `tsc`, `npm test`, `npm run build` e gerar
+patches. Detalhes em `kaggle/CONTEXTO.md`.
