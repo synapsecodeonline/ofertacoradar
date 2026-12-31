@@ -493,8 +493,7 @@ o clone falhar) e abre túnel
 - **`kaggle/ia-cli.sh`** — chat interativo com o modelo dentro da VM.
 
 **Fluxo**: importar o notebook → Settings **GPU T4 x2** + Internet ON →
-rodar as células (ou só a **MAGICA**, que sobe tudo de uma vez) → copiar
-o `tcp://host:porta` impresso → no WSL2: `kaggle-ssh tcp://host:porta` →
+rodar as células (ou só a **MAGICA**, que sobe tudo de uma vez) → conectar via **Tailscale** (TS-1/TS-2 → `kaggle-ssh 100.x.x.x`, IP fixo) ou Pinggy (`tcp://host:porta` → `kaggle-ssh tcp://host:porta`) →
 `cd /kaggle/working/ofertacoradar && bash kaggle/ia-cli.sh run qwen3-coder:30b`.
 Se a VM reiniciar, rode só a MAGICA de novo. A VM não tem Postgres/`.env`
 — serve para escrever código, `tsc`, `npm test`, `npm run build` e gerar
