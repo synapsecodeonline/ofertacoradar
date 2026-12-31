@@ -481,7 +481,7 @@ prisma/schema.prisma
 ## 🤖 IA no Kaggle (acesso via SSH)
 
 Este repo tem um pacote pronto para usar o **Kaggle como backend de IA de
-código** — via **GitHub Models** (API gratuita `models.github.ai`: GPT-4o,
+código** — via **Gemini API** (API gratuita do Google AI Studio (Kaggle Models): Gemini 2.5 Flash,
 Llama-3.3-70b, Codestral...), autenticada pelo seu PAT. **Sem GPU, sem
 Ollama** — o notebook roda com Accelerator **None** e sobe em segundos.
 
@@ -493,7 +493,7 @@ Ollama** — o notebook roda com Accelerator **None** e sobe em segundos.
   (executa comandos, edita arquivos, roda testes e commita).
 
 **Fluxo**: importar o notebook no Kaggle → Settings **Accelerator None** +
-Internet ON → rodar a **célula 1** (grava `GH_TOKEN` do secret + testa a
+Internet ON → rodar a **célula 1** (grava `GOOGLE_API_KEY`→`.iakey` e `GH_TOKEN`→git, e testa a
 API) → célula de clone → **SSH-1** → **TS-1/TS-2** (Tailscale, IP fixo
 `100.x.x.x` que nunca expira — recomendado) ou **PG-1** (Pinggy,
 `tcp://host:porta`, expira ~60min). A **MAGICA** (última célula) sobe
@@ -508,5 +508,5 @@ bash kaggle/ia-cli.sh agent                  # agente com ferramentas
 ```
 
 `git push` funciona automático (o token do secret vira credential helper).
-Trocar de modelo: `IA_MODEL=meta/llama-3.3-70b-instruct bash kaggle/ia-cli.sh agent`.
+Trocar de modelo: `IA_MODEL=gemini-2.5-pro bash kaggle/ia-cli.sh agent`.
 Detalhes e limites em `kaggle/CONTEXTO.md`.
